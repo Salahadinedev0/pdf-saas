@@ -745,9 +745,21 @@ export default function App() {
               body: JSON.stringify({ imageBase64: imageUrl })
             });
 
-            if (!response.ok) {
-              const errData = await response.json();
-              throw new Error(errData.error || `Erreur serveur lors de l'analyse visuelle par l'IA.`);
+            const contentType = response.headers.get("content-type");
+            if (!response.ok || !contentType || !contentType.includes("application/json")) {
+              const responseText = await response.text();
+              let errorMsg = `Erreur lors de l'analyse visuelle par l'IA.`;
+              if (!response.ok) {
+                try {
+                  const errData = JSON.parse(responseText);
+                  errorMsg = errData.error || errorMsg;
+                } catch {
+                  errorMsg = `Erreur serveur (Status: ${response.status}): ${responseText.substring(0, 150)}`;
+                }
+              } else {
+                errorMsg = `Le serveur a renvoyé du code HTML ou du texte brut au lieu de JSON. Si vous êtes sur Vercel, sachez que Vercel ne lance pas automatiquement votre serveur Express (server.ts) sans fichier vercel.json. Nous vous recommandons d'utiliser l'URL Cloud Run fournie par AI Studio ou de configurer vercel.json.`;
+              }
+              throw new Error(errorMsg);
             }
 
             const data = await response.json();

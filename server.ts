@@ -11,8 +11,9 @@ import { sentry } from "./src/lib/sentry.js";
 import { storage } from "./src/lib/storage/index.js";
 import { GoogleGenAI } from "@google/genai";
 
+export const app = express();
+
 async function startServer() {
-  const app = express();
   const PORT = 3000;
 
   // Real-time Metrics capturing memory storage
@@ -1349,11 +1350,15 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running at http://localhost:${PORT}`);
-  });
+  if (process.env.VERCEL !== "1") {
+    app.listen(PORT, "0.0.0.0", () => {
+      log.info(`Server running at http://localhost:${PORT}`);
+    });
+  }
 }
 
 startServer().catch((err) => {
   console.error("Failed to start server:", err);
 });
+
+export default app;
