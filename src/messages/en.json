@@ -1,0 +1,112 @@
+{
+  "navbar": {
+    "landing": "Home",
+    "converter": "Converter",
+    "pricing": "Pricing",
+    "about": "About",
+    "nextjsCode": "Next.js Code",
+    "diagnostics": "Diagnostics"
+  },
+  "landing": {
+    "heroTitle": "High-Fidelity PDF to Word Conversion",
+    "heroSubtitle": "Reconstruct your spatial document geometries into clean, editable Microsoft Word files using dual OCR and advanced Vision-powered deep understanding.",
+    "startConverting": "Start Converting",
+    "viewPricing": "View Pricing",
+    "whyChooseUs": "Why Choose Our Engine?",
+    "featureTitle1": "Dual Parsing & Real OCR",
+    "featureDesc1": "We do not just dump raw text. We retain spacing, tables, checkboxes, and handle scannings with high-defense tesseract workers.",
+    "featureTitle2": "AI-Powered Spatial Vision",
+    "featureDesc2": "Our Solution B maps page layouts using Gemini Vision, restoring dual-page forms and precise blanks structure.",
+    "featureTitle3": "Modern Security & Sovereignty",
+    "featureDesc3": "Your files never persist statically. Rate limits protect against abuse and Sentry keeps execution perfectly healthy.",
+    "trustTitle": "A Professional Standard",
+    "trustSubtitle": "Built for users who require spatial integrity and exact line alignments on important form conversions."
+  },
+  "converter": {
+    "title": "PDF Converter & Smart OCR Engine",
+    "subtitle": "Drag in any physical scan or vector PDF to extract clear Microsoft Word formats.",
+    "dropzoneTitle": "Drop your PDF file here",
+    "dropzoneSubtitle": "or click to select from file browser (Up to 10 MB)",
+    "methodTitle": "Choose Processing Solution",
+    "option1Title": "Option 1 — AI-Powered (Solution B)",
+    "option1Desc": "Visual Layout Analysis via Gemini Vision. Intelligently reconstructs double form-sheet alignments, checkboxes, and exact line underlines.",
+    "option1Footer": "Currently free today during public pilot",
+    "option1Badge": "✨ FREE DURING TRIAL — SOON PRO",
+    "option1TrialNote": "This AI-powered layout visual generator status is temporary preview. Standard pricing applies in the future.",
+    "option2Title": "Option 2 — Standard Parser",
+    "option2Desc": "Fast offline-compatible parsing. Direct word layout extraction with automatic Tesseract.js OCR engine for low-contrast scannings.",
+    "option2Footer": "Always free and unlimited",
+    "languagesTitle": "OCR Language Packs",
+    "languagesLabel": "Select language packages to load for physical text recognition:",
+    "layoutRetention": "Mise-en-page layout retention style:",
+    "layoutStructured": "Full structured forms alignment",
+    "layoutFluid": "Simple flowing text blocks",
+    "layoutText": "Plain unformatted strings dump",
+    "btnConvert": "Convert Document Now",
+    "btnConverting": "Extracting pages...",
+    "btnOcr": "Running high-accuracy OCR...",
+    "btnFormatting": "Writing XML elements...",
+    "btnCompleted": "Formatting complete !",
+    "logsTitle": "SaaS Diagnostic Logs",
+    "previewTitle": "Converted Document Playground",
+    "resultsTitle": "Export word target",
+    "btnDownload": "Download Editable Word (.docx)",
+    "languageDetected": "Detected Document Scope"
+  },
+  "pricing": {
+    "title": "Simple, Predictable Plans",
+    "subtitle": "Start converting documents with extreme spatial integrity. Upgrade anytime.",
+    "freeTitle": "Standard Tier",
+    "freePrice": "$0",
+    "freeDesc": "For light personal form scanning and unstructured documents.",
+    "freeFeatures": [
+      "Standard layout parsing",
+      "Tesseract OCR OCR fallback",
+      "Up to 3 pages per conversion",
+      "Standard helpdesk ticketing"
+    ],
+    "proTitle": "Professional (AI Core)",
+    "proPrice": "$19",
+    "proDesc": "Tailored for heavy multi-fiche structures and twin visual forms.",
+    "proFeatures": [
+      "Full Solution B (Gemini Vision) Enabled",
+      "Unlimited double form reconstruction",
+      "Infinite multi-page queue prioritization",
+      "Priority live email support"
+    ],
+    "entTitle": "Enterprise",
+    "entPrice": "Custom",
+    "entDesc": "Perfect for compliance-bound operations with secure server bounds.",
+    "entFeatures": [
+      "Dedicated cloud database partitioning",
+      "Zero data retention guarantees",
+      "Automated PDF bulk pipelines via qstash",
+      "SLA guaranteed help within 1 hour"
+    ],
+    "ctaFree": "Use Standard Free",
+    "ctaPro": "Upgrade to Pro",
+    "ctaEnt": "Contact Sales",
+    "comparisonTitle": "Compare Processing Options",
+    "featureColumn": "Features & Formats",
+    "stdColumn": "Standard Parser",
+    "aiColumn": "AI Vision (Solution B)"
+  },
+  "about": {
+    "title": "About Our Spatial Reconstruction SaaS",
+    "subtitle": "The technical background and compliance behind our document preservation system.",
+    "missionTitle": "The Sovereignty Mission",
+    "missionText": "Most online convertors discard document alignment, turning structured forms into broken visual flows. We built this engine to respect physical geometries, allowing legal templates, contracts, and side-by-side twin sheets to retain their exact placements.",
+    "techTitle": "Our Modern Technical Architecture",
+    "techText": "Powered by an Express.js production backplane and high-efficiency Client OCR workers (Tesseract.js core), we stream logs live and integrate Gemini Vision (gemini-2.5-flash) for multi-modal analysis. All operations run under standard storage limits to protect confidential attachments.",
+    "privacyTitle": "Strict Data Protection",
+    "privacyText": "No document is saved permanently to index databases. We leverage volatile memory segments, streaming results directly into client-side Word XML blocks immediately. All connections are secured via SSL with Sentry diagnostics error management monitoring."
+  },
+  "feedback": {
+    "title": "Rate Conversion Quality",
+    "subtitle": "Tell us how we did so we can continuously optimize our visual layout geometries.",
+    "thankYou": "Thank you for your valuable feedback!",
+    "starsLabel": "Rating Score (1-5 Stars)",
+    "placeholder": "Specify any alignments or characters missing (optional)...",
+    "submit": "Submit Rating Feedback"
+  }
+}

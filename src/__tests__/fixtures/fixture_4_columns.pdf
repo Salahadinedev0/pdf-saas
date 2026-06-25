@@ -1,0 +1,33 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [ 3 0 R ] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> /MediaBox [ 0 0 612 792 ] /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 395 >>
+stream
+BT
+/F1 12 Tf
+50 700 Td
+14 TL
+(Multi-Column Editorial Article Columnar Layout) Tj T*
+(Column A Text:               Column B Text:) Tj T*
+(We establish primary        Our engineering goals) Tj T*
+(visual hierarchies.          remain strictly bound) Tj T*
+(This enables clean           to sub-second API) Tj T*
+(reading structures.          execution benchmarks.) Tj T*
+(End of editorial.) Tj T*
+ET
+endstream
+endobj
+xref
+0 5
+0000000000 65535 f
+trailer
+<< /Size 5 /Root 1 0 R >>
+%EOF

@@ -1,0 +1,112 @@
+{
+  "navbar": {
+    "landing": "Accueil",
+    "converter": "Convertisseur",
+    "pricing": "Tarifs",
+    "about": "À Propos",
+    "nextjsCode": "Code Next.js",
+    "diagnostics": "Diagnostics"
+  },
+  "landing": {
+    "heroTitle": "Conversion PDF en Word Haute Fidélité",
+    "heroSubtitle": "Reconsituez la géométrie spatiale de vos documents en fichiers Word propres et modifiables grâce à l'OCR double et une compréhension visuelle par IA.",
+    "startConverting": "Lancer la Conversion",
+    "viewPricing": "Voir les Tarifs",
+    "whyChooseUs": "Pourquoi Choisir notre Moteur ?",
+    "featureTitle1": "Analyse Double & Vrai OCR",
+    "featureDesc1": "Nous ne jetons pas le texte en vrac. Nous préservons l'espacement, les tableaux, et gérons les scans via des workers tesseract de haute défense.",
+    "featureTitle2": "Vision IA Spatiale",
+    "featureDesc2": "Notre Solution B cartographie l'agencement visuel via Gemini Vision, restaurant les formulaires doubles et la structure des lignes.",
+    "featureTitle3": "Sécurité & Souveraineté",
+    "featureDesc3": "Vos fichiers ne sont jamais stockés de façon statique. Des limites de requêtes saines évitent les abus et Sentry surveille la stabilité.",
+    "trustTitle": "Un Standard Professionnel",
+    "trustSubtitle": "Conçu pour les utilisateurs qui exigent une intégrité spatiale absolue et des alignements parfaits de formulaires."
+  },
+  "converter": {
+    "title": "Convertisseur PDF & Moteur OCR Intelligent",
+    "subtitle": "Glissez n'importe quel scan physique ou PDF vectoriel pour extraire un format Microsoft Word fidèle.",
+    "dropzoneTitle": "Déposez votre fichier PDF ici",
+    "dropzoneSubtitle": "ou cliquez pour sélectionner depuis vos dossiers (Max 10 Mo)",
+    "methodTitle": "Choisissez la Solution de Traitement",
+    "option1Title": "Option 1 — Financé par l'IA (Solution B)",
+    "option1Desc": "Analyse Visuelle Intelligente par Gemini Vision. Reconstruit fidèlement l'alignement des formulaires doubles, les cases à cocher et la structure exacte des lignes à remplir.",
+    "option1Footer": "Actuellement gratuit durant la phase pilote publique",
+    "option1Badge": "✨ GRATUIT PENDANT L'ESSAI — BIENTÔT PAYANT",
+    "option1TrialNote": "Cette fonctionnalité IA est temporairement gratuite pour les pilotes d'essai. Les tarifs standard s'appliqueront par la suite.",
+    "option2Title": "Option 2 — Standard Gratuit",
+    "option2Desc": "Méthode standard rapide sans connexion requise. Extraction directe du texte et détection automatique des scans illisibles via Tesseract.js.",
+    "option2Footer": "Toujours gratuit et illimité",
+    "languagesTitle": "Fichiers OCR Langues",
+    "languagesLabel": "Sélectionnez les packs de langues à charger pour la reconnaissance de texte :",
+    "layoutRetention": "Style de conservation de la mise en page :",
+    "layoutStructured": "Alignement structuré complet des formulaires",
+    "layoutFluid": "Blocs de texte fluides standards",
+    "layoutText": "Texte brut non mis en forme",
+    "btnConvert": "Lancer la Conversion Immédiatement",
+    "btnConverting": "Extraction des pages en cours...",
+    "btnOcr": "Application de l'OCR haute-fidélité...",
+    "btnFormatting": "Écriture des éléments XML Word...",
+    "btnCompleted": "Conversion terminée !",
+    "logsTitle": "Journaux de Diagnostic SaaS",
+    "previewTitle": "Aperçu Interactif du Document",
+    "resultsTitle": "Exporter le fichier cible",
+    "btnDownload": "Télécharger le Fichier Word Modifiable (.docx)",
+    "languageDetected": "Périmètre de Langue Auto-détecté"
+  },
+  "pricing": {
+    "title": "Des Tarifs Simples et Intègres",
+    "subtitle": "Commencez à convertir avec une intégrité spatiale absolue. Évoluez quand vous le souhaitez.",
+    "freeTitle": "Formule Standard",
+    "freePrice": "0€",
+    "freeDesc": "Idéal pour une utilisation occasionnelle et des documents simples.",
+    "freeFeatures": [
+      "Mise en page standard",
+      "Moteur OCR Tesseract",
+      "Limite de 3 pages par tentative",
+      "Support par ticket standard"
+    ],
+    "proTitle": "Professionnel (IA Core)",
+    "proPrice": "19€",
+    "proDesc": "Idéal pour les structures complexes à double formulaire et tableaux denses.",
+    "proFeatures": [
+      "Option 1 (Gemini Vision) entièrement débloquée",
+      "Reconstruction géométrique des formulaires doubles",
+      "Files prioritaires multi-pages illimitées",
+      "Support prioritaire sous 4 heures"
+    ],
+    "entTitle": "Entreprise",
+    "entPrice": "Sur Mesure",
+    "entDesc": "Pour les structures exigeant une souveraineté et des pipelines de serveurs privés.",
+    "entFeatures": [
+      "Partitionnement de base de données cloud dédiée",
+      "Garantie zéro conservation des données sensibles",
+      "Déclenchements de files automatisés via qstash",
+      "Support SLA garanti sous 1 heure"
+    ],
+    "ctaFree": "Utiliser Gratuitement",
+    "ctaPro": "Passer à l'offre Pro",
+    "ctaEnt": "Contacter le Service Commercial",
+    "comparisonTitle": "Comparatif des Solutions de Traitement",
+    "featureColumn": "Fonctionnalités & Formats",
+    "stdColumn": "Analyse Standard",
+    "aiColumn": "Vision par Intelligence Artificielle"
+  },
+  "about": {
+    "title": "À Propos de Notre Solution de Reconstruction",
+    "subtitle": "L'ingénierie et le respect de la souveraineté au cœur du traitement de vos documents.",
+    "missionTitle": "La Mission Spatiale",
+    "missionText": "La plupart des convertisseurs classiques détruisent la structure originale, dispersant les colonnes et brisant les formulaires denses. Nous avons développé cette technologie pour honorer l'espace physique, garantissant que les fiches d'inscription sœurs, les contrats denses, et les formulaires conservent leur intégrité géométrique originale.",
+    "techTitle": "Notre Architecture Technique Moderne",
+    "techText": "Grâce à notre infrastructure articulant Express.js à des workers OCR côté client ultra-optimisés, nous combinons l'agilité de Tesseract.js à l'analyse multimodale de Gemini Vision (modèle de pointe gemini-2.5-flash). Vos données ne persistent pas, assurant une conformité technique rigoureuse.",
+    "privacyTitle": "Confidentialité Absolue des Fichiers",
+    "privacyText": "Aucun document n'est archivé de façon permanente. Les calculs sont faits de manière éphémère et injectés en temps réel dans votre navigateur sous forme de fichiers XML Word compressés (.docx). Des trackers de diagnostic Sentry auditent la santé et la robustesse de l'API sans jamais analyser vos textes confidentiels."
+  },
+  "feedback": {
+    "title": "Notez la Qualité de Conversion",
+    "subtitle": "Aidez-nous à affiner notre modèle de reconstruction géométrique visuelle.",
+    "thankYou": "Merci beaucoup pour vos précieux retours !",
+    "placeholder": "Indiquez des lettres ou alignements manquants (optionnel)...",
+    "starsLabel": "Note d'évaluation (1 à 5 Étoiles)",
+    "submit": "Envoyer l'évaluation"
+  }
+}

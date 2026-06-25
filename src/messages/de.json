@@ -1,0 +1,112 @@
+{
+  "navbar": {
+    "landing": "Startseite",
+    "converter": "Konverter",
+    "pricing": "Preise",
+    "about": "Über uns",
+    "nextjsCode": "Next.js Code",
+    "diagnostics": "Diagnose"
+  },
+  "landing": {
+    "heroTitle": "Hochpräzise PDF-zu-Word-Konvertierung",
+    "heroSubtitle": "Rekonstruieren Sie die räumliche Geometrie Ihrer Dokumente in saubere, bearbeitbare Microsoft Word-Dateien mittels dualem OCR und fortschrittlichem, KI-gestütztem visuellem Verständnis.",
+    "startConverting": "Konvertierung Starten",
+    "viewPricing": "Preise Anzeigen",
+    "whyChooseUs": "Warum unser System wählen?",
+    "featureTitle1": "Duales Parsing & Echtes OCR",
+    "featureDesc1": "Wir extrahieren nicht nur unstrukturierten Text. Wir bewahren Abstände, Tabellen, Kontrollkästchen und verarbeiten Scans mit hochgradig resilienten Tesseract-Workern.",
+    "featureTitle2": "KI-gestützte räumliche Vision",
+    "featureDesc2": "Unsere Lösung B analysiert Seitenlayouts mit Gemini Vision, um doppelseitige Formulare und präzise Leerstellenstrukturen wiederherzustellen.",
+    "featureTitle3": "Moderne Sicherheit & Souveränität",
+    "featureDesc3": "Ihre Dateien werden niemals dauerhaft gespeichert. Ratenbegrenzungen schützen vor Missbrauch und Sentry hält die Anwendung absolut stabil.",
+    "trustTitle": "Ein professioneller Standard",
+    "trustSubtitle": "Entwickelt für Anwender, die bei wichtigen Formularkonvertierungen absolute räumliche Integrität und exakte Zeilenausrichtung benötigen."
+  },
+  "converter": {
+    "title": "PDF-Konverter & Intelligente OCR-Engine",
+    "subtitle": "Ziehen Sie einen physischen Scan oder ein Vektor-PDF hierher, um saubere Microsoft Word-Formate zu generieren.",
+    "dropzoneTitle": "Ziehen Sie Ihre PDF-Datei hierher",
+    "dropzoneSubtitle": "oder klicken Sie, um Ihren Datei-Browser zu öffnen (bis zu 10 MB)",
+    "methodTitle": "Verarbeitungsmethode Auswählen",
+    "option1Title": "Option 1 — KI-gestützt (Lösung B)",
+    "option1Desc": "Visuelle Layout-Analyse über Gemini Vision. Rekonstruiert intelligent doppelseitige Formularausrichtungen, Kontrollkästchen und exakte Zeilenunterstreichungen.",
+    "option1Footer": "Derzeit kostenlos während des öffentlichen Pilottests",
+    "option1Badge": "✨ KOSTENLOS IN DER DEMO — BALD PRO",
+    "option1TrialNote": "Dieser KI-gestützte Layout-Generator ist eine temporäre Testversion. Zukünftig gelten die Standardpreise.",
+    "option2Title": "Option 2 — Standard-Parser",
+    "option2Desc": "Schnelles, offline-kompatibles Parsing. Direkte Word-Layout-Extraktion mit automatischer Tesseract.js OCR-Engine für kontrastarme Scans.",
+    "option2Footer": "Immer kostenlos und unbegrenzt",
+    "languagesTitle": "OCR Sprachpakete",
+    "languagesLabel": "Wählen Sie die zu ladenden Sprachpakete für die physische Texterkennung aus:",
+    "layoutRetention": "Stil der Layout-Erhaltung:",
+    "layoutStructured": "Vollständig strukturierte Formular-Ausrichtung",
+    "layoutFluid": "Einfache fließende Textblöcke",
+    "layoutText": "Unformatierter reiner Text-Dump",
+    "btnConvert": "Dokument jetzt konvertieren",
+    "btnConverting": "Seiten werden extrahiert...",
+    "btnOcr": "Hochpräzise OCR wird ausgeführt...",
+    "btnFormatting": "XML-Elemente werden geschrieben...",
+    "btnCompleted": "Formatierung abgeschlossen!",
+    "logsTitle": "SaaS-Diagnoseprotokolle",
+    "previewTitle": "Interaktiver Dokumenten-Playground",
+    "resultsTitle": "Word-Zieldatei exportieren",
+    "btnDownload": "Bearbeitbares Word (.docx) herunterladen",
+    "languageDetected": "Erkannter Dokumentenbereich"
+  },
+  "pricing": {
+    "title": "Einfache, transparente Pläne",
+    "subtitle": "Konvertieren Sie Dokumente mit höchster räumlicher Integrität. Jederzeit upgraden.",
+    "freeTitle": "Standard-Stufe",
+    "freePrice": "0 €",
+    "freeDesc": "Für gelegentliche Scans persönlicher Formulare und unstrukturierter Dokumente.",
+    "freeFeatures": [
+      "Standard-Layout-Parsing",
+      "Tesseract-OCR Fallback",
+      "Bis zu 3 Seiten pro Konvertierung",
+      "Standard-Helpdesk-Ticketing"
+    ],
+    "proTitle": "Professional (KI Core)",
+    "proPrice": "19 €",
+    "proDesc": "Maßgeschneidert für komplexe Formularstrukturen und zweiseitige Visualisierungen.",
+    "proFeatures": [
+      "Vollständige Lösung B (Gemini Vision) aktiviert",
+      "Unbegrenzte doppelte Formularrekonstruktion",
+      "Unendliche Priorisierung von mehrseitigen Warteschlangen",
+      "Priorisierter Live-E-Mail-Support"
+    ],
+    "entTitle": "Enterprise",
+    "entPrice": "Individuell",
+    "entDesc": "Perfekt für Compliance-gebundene Einsätze mit dedizierten Servergrenzen.",
+    "entFeatures": [
+      "Dedizierte Cloud-Datenbank-Partitionierung",
+      "Garantierte sofortige Datenlöschung (Zero Retention)",
+      "Automatisierte PDF-Massen-Pipelines über qstash",
+      "SLA-garantierter Support innerhalb von 1 Stunde"
+    ],
+    "ctaFree": "Standard-Version",
+    "ctaPro": "Upgrade auf Pro",
+    "ctaEnt": "Vertrieb kontaktieren",
+    "comparisonTitle": "Verarbeitungsmethoden vergleichen",
+    "featureColumn": "Funktionen & Formate",
+    "stdColumn": "Standard-Parser",
+    "aiColumn": "KI-Vision (Lösung B)"
+  },
+  "about": {
+    "title": "Über unsere räumliche Rekonstruktions-SaaS",
+    "subtitle": "Der technische Hintergrund und die Compliance unseres Systems zur Dokumentenerhaltung.",
+    "missionTitle": "Unsere Souveränitätsmission",
+    "missionText": "Die meisten Online-Konverter zerstören die Dokumentenausrichtung, wodurch strukturierte Formulare in unbrauchbare Textblöcke zerfallen. Wir haben dieses System entwickelt, um die exakten Abstände und Geometrien zu respektieren, sodass Verträge und doppelseitige Formulare perfekt erhalten bleiben.",
+    "techTitle": "Unsere moderne technische Architektur",
+    "techText": "Basierend auf einem Express.js-Backend kombiniert mit hocheffizienten Client-OCR-Workern (Tesseract.js) bieten wir Live-Protokolle und betreiben Gemini Vision (gemini-2.5-flash) zur multimodalen Analyse. Ihre Daten bleiben vertraulich.",
+    "privacyTitle": "Strenger Datenschutz",
+    "privacyText": "Kein Dokument wird dauerhaft registriert. Alle Berechnungen erfolgen temporär und werden über Word-XML (.docx) an Ihren Browser übertragen. Die Sentry-Diagnose schützt die API-Infrastruktur ohne Zugriff auf Textdaten."
+  },
+  "feedback": {
+    "title": "Konvertierungsqualität bewerten",
+    "subtitle": "Helfen Sie uns, unsere visuelle Layout-Erkennung stetig zu optimieren.",
+    "thankYou": "Senden abgeschlossen! Vielen Dank für Ihr Feedback.",
+    "placeholder": "Fehlende Zeichen oder Ausrichtungen angeben (optional)...",
+    "starsLabel": "Bewertung (1–5 Sterne)",
+    "submit": "Feedback absenden"
+  }
+}
