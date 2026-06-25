@@ -13,27 +13,26 @@ import { GoogleGenAI } from "@google/genai";
 
 export const app = express();
 
-async function startServer() {
-  const PORT = 3000;
+const PORT = 3000;
 
-  // Real-time Metrics capturing memory storage
-  interface RequestTelemetry {
-    method: string;
-    path: string;
-    status: number;
-    durationMs: number;
-  }
-  const requestHistory: RequestTelemetry[] = [];
-  const maxHistorySize = 10000;
+// Real-time Metrics capturing memory storage
+interface RequestTelemetry {
+  method: string;
+  path: string;
+  status: number;
+  durationMs: number;
+}
+const requestHistory: RequestTelemetry[] = [];
+const maxHistorySize = 10000;
 
-  function getLatencyPercentile(percentile: number): number {
-    if (requestHistory.length === 0) return 0;
-    const sorted = requestHistory.map(h => h.durationMs).sort((a, b) => a - b);
-    const index = Math.ceil((percentile / 100) * sorted.length) - 1;
-    return sorted[Math.max(0, index)];
-  }
+function getLatencyPercentile(percentile: number): number {
+  if (requestHistory.length === 0) return 0;
+  const sorted = requestHistory.map(h => h.durationMs).sort((a, b) => a - b);
+  const index = Math.ceil((percentile / 100) * sorted.length) - 1;
+  return sorted[Math.max(0, index)];
+}
 
-  // Trace ID Request Middleware
+// Trace ID Request Middleware
   app.use((req, res, next) => {
     const reqId = (req.headers["x-request-id"] as string) || crypto.randomUUID();
     (req as any).id = reqId;
@@ -1324,41 +1323,42 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
   });
 
   // Register local queue handler for development and testing pipelines
-  const { queue } = await import("./src/lib/queue/index.js");
-  if (typeof (queue as any).setHandler === "function") {
-    log.info("Binding processConversion as the Local Queue execution handler");
-    (queue as any).setHandler(async (payload: any) => {
-      const { processConversion } = await import("./src/lib/workers/convert/index.js");
-      await processConversion(payload.jobId, payload.sourceKey, payload.targetFormat || "docx", payload.options || {});
-    });
+  async function initializeServer() {
+    const { queue } = await import("./src/lib/queue/index.js");
+    if (typeof (queue as any).setHandler === "function") {
+      log.info("Binding processConversion as the Local Queue execution handler");
+      (queue as any).setHandler(async (payload: any) => {
+        const { processConversion } = await import("./src/lib/workers/convert/index.js");
+        await processConversion(payload.jobId, payload.sourceKey, payload.targetFormat || "docx", payload.options || {});
+      });
+    }
+
+    // Vite middleware for development vs static asset serving for production
+    if (process.env.NODE_ENV !== "production") {
+      console.log("Starting server in DEVELOPMENT mode with Vite Middleware...");
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: "spa",
+      });
+      app.use(vite.middlewares);
+    } else {
+      console.log("Starting server in PRODUCTION mode with compiled assets...");
+      const distPath = path.join(process.cwd(), "dist");
+      app.use(express.static(distPath));
+      app.get("*", (req, res) => {
+        res.sendFile(path.join(distPath, "index.html"));
+      });
+    }
+
+    if (process.env.VERCEL !== "1") {
+      app.listen(PORT, "0.0.0.0", () => {
+        log.info(`Server running at http://localhost:${PORT}`);
+      });
+    }
   }
 
-  // Vite middleware for development vs static asset serving for production
-  if (process.env.NODE_ENV !== "production") {
-    console.log("Starting server in DEVELOPMENT mode with Vite Middleware...");
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
-    });
-    app.use(vite.middlewares);
-  } else {
-    console.log("Starting server in PRODUCTION mode with compiled assets...");
-    const distPath = path.join(process.cwd(), "dist");
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
-    });
-  }
+  initializeServer().catch((err) => {
+    console.error("Failed to initialize server services:", err);
+  });
 
-  if (process.env.VERCEL !== "1") {
-    app.listen(PORT, "0.0.0.0", () => {
-      log.info(`Server running at http://localhost:${PORT}`);
-    });
-  }
-}
-
-startServer().catch((err) => {
-  console.error("Failed to start server:", err);
-});
-
-export default app;
+  export default app;
