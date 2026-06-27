@@ -163,8 +163,10 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
       let lastError: any = null;
       let extractedText = "";
 
+      const isVercel = process.env.VERCEL === "1";
+      const attempts = isVercel ? 1 : 2;
+
       for (const modelName of modelsToTry) {
-        let attempts = 2;
         for (let attempt = 1; attempt <= attempts; attempt++) {
           try {
             console.log(`[Gemini API] Extraction vision avec le modèle : ${modelName} (Tentative ${attempt}/${attempts})`);
@@ -181,8 +183,8 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
             lastError = err;
             console.warn(`[Gemini API] Échec de la tentative ${attempt} avec ${modelName}:`, err.message || err);
             if (attempt < attempts) {
-              // Wait 1.5 seconds before retrying same model
-              await new Promise(resolve => setTimeout(resolve, 1500));
+              // Wait briefly before retrying same model
+              await new Promise(resolve => setTimeout(resolve, isVercel ? 200 : 1000));
             }
           }
         }

@@ -725,17 +725,17 @@ export default function App() {
         if (useAI) {
           setConversionStatus('ocr'); // Set a dynamic processing state
           ocrApplied = true;
-          // Render page to high DPI canvas to get beautiful images for Gemini Vision
-          const viewport = page.getViewport({ scale: 2.0 });
+          // Render page to optimized DPI canvas to get perfectly sized images for Gemini Vision (avoiding Vercel payload/timeout limits)
+          const viewport = page.getViewport({ scale: 1.2 });
           const canvas = document.createElement('canvas');
           const context = canvas.getContext('2d');
           canvas.height = viewport.height;
           canvas.width = viewport.width;
 
           if (context) {
-            addLog(`Page ${i}: Extraction haute-définition de l'agencement visuel...`);
+            addLog(`Page ${i}: Extraction optimisée de l'agencement visuel...`);
             await page.render({ canvasContext: context, viewport }).promise;
-            const imageUrl = canvas.toDataURL('image/jpeg', 0.95);
+            const imageUrl = canvas.toDataURL('image/jpeg', 0.80);
 
             addLog(`Page ${i}: Envoi en cours de l'image à l'API Gemini Vision (Modèle gemini-2.5-flash)...`);
             
