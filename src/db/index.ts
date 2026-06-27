@@ -5,12 +5,10 @@ import * as schema from "./schema";
 import fs from "node:fs";
 import path from "node:path";
 
-const dbUrl = envConfig.NODE_ENV === "production"
-  ? (envConfig.TURSO_DATABASE_URL || "file:local.db")
-  : "file:local.db";
-const authToken = envConfig.NODE_ENV === "production"
-  ? (envConfig.TURSO_AUTH_TOKEN || "")
-  : "";
+const dbUrl = envConfig.TURSO_DATABASE_URL
+  ? envConfig.TURSO_DATABASE_URL
+  : (typeof process !== "undefined" && process.env.VERCEL === "1" ? "file:/tmp/local.db" : "file:local.db");
+const authToken = envConfig.TURSO_AUTH_TOKEN || "";
 
 console.log(`📡 [DATABASE_INIT] Connecting to: ${dbUrl.startsWith("libsql://") ? "Turso Distributed Cloud" : "Local SQLite LocalDB file"}`);
 
@@ -22,7 +20,7 @@ export const client = createClient({
 // Self-healing: auto bootstrap table schemas if using local file-based db
 if (!dbUrl.startsWith("libsql://")) {
   (async () => {
-    const localDbPath = path.join(process.cwd(), "local.db");
+    const localDbPath = dbUrl.startsWith("file:") ? dbUrl.replace("file:", "") : path.join(process.cwd(), "local.db");
 
     // Pre-flight check: see if the database file exists and is readable/not corrupt
     try {
@@ -33,11 +31,11 @@ if (!dbUrl.startsWith("libsql://")) {
         console.error("🚨 [DATABASE_BOOTSTRAP] SQLite disk image is CORRUPT / MALFORMED! Auto-healing by wiping local DB files...");
         try {
           if (fs.existsSync(localDbPath)) fs.unlinkSync(localDbPath);
-          const journalFile = path.join(process.cwd(), "local.db-journal");
+          const journalFile = `${localDbPath}-journal`;
           if (fs.existsSync(journalFile)) fs.unlinkSync(journalFile);
-          const walFile = path.join(process.cwd(), "local.db-wal");
+          const walFile = `${localDbPath}-wal`;
           if (fs.existsSync(walFile)) fs.unlinkSync(walFile);
-          const shmFile = path.join(process.cwd(), "local.db-shm");
+          const shmFile = `${localDbPath}-shm`;
           if (fs.existsSync(shmFile)) fs.unlinkSync(shmFile);
           console.log("🌊 [DATABASE_BOOTSTRAP] Corrupt database files deleted successfully. Re-instantiating fresh database tables.");
         } catch (delErr: any) {

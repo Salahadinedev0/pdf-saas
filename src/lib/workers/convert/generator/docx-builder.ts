@@ -8,39 +8,6 @@ import { buildMetadataOptions } from "./metadata-writer.js";
 export async function compileIntermediateDocToDocx(intDoc: IntermediateDocument): Promise<Buffer> {
   const children: (Paragraph | any)[] = [];
 
-  // Add decorative, premium document header
-  children.push(
-    new Paragraph({
-      children: [
-        new TextRun({
-          text: intDoc.metadata.title || "DOCUMENT CONVERTI",
-          font: STYLES.fontHeader,
-          bold: true,
-          size: 32, // 16pt
-          color: STYLES.colors.primary,
-        }),
-      ],
-      spacing: { before: 200, after: 100 },
-      alignment: AlignmentType.CENTER,
-    })
-  );
-
-  children.push(
-    new Paragraph({
-      children: [
-        new TextRun({
-          text: `Auteur: ${intDoc.metadata.author || "SaaS PDF Engine"} | Date: ${new Date().toLocaleDateString()}`,
-          font: STYLES.fontBody,
-          size: 18, // 9pt
-          italics: true,
-          color: "666666",
-        }),
-      ],
-      spacing: { before: 0, after: 300 },
-      alignment: AlignmentType.CENTER,
-    })
-  );
-
   // Unify all child elements based on design category
   intDoc.elements.forEach((elem) => {
     switch (elem.type) {

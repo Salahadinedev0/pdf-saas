@@ -11,7 +11,7 @@ const configSchema = z.object({
   QUEUE_DRIVER: z.enum(["local", "qstash"]).default("local"),
 
   // LOCAL DRIVER CONFIG
-  LOCAL_STORAGE_DIR: z.string().default("./storage"),
+  LOCAL_STORAGE_DIR: z.string().default(typeof process !== "undefined" && process.env.VERCEL === "1" ? "/tmp/storage" : "./storage"),
 
   // R2 CREDENTIALS (Validated if STORAGE_DRIVER=r2 or in production)
   R2_ACCOUNT_ID: z.string().optional(),
@@ -52,36 +52,34 @@ function loadConfig(): Config {
   const errors: string[] = [];
 
   // 1. Storage checks
-  if (config.STORAGE_DRIVER === "r2" || config.NODE_ENV === "production") {
-    if (!config.R2_ACCOUNT_ID) errors.push("R2_ACCOUNT_ID is required for R2 driver / Production.");
-    if (!config.R2_ACCESS_KEY_ID) errors.push("R2_ACCESS_KEY_ID is required for R2 driver / Production.");
-    if (!config.R2_SECRET_ACCESS_KEY) errors.push("R2_SECRET_ACCESS_KEY is required for R2 driver / Production.");
-    if (!config.R2_BUCKET_NAME) errors.push("R2_BUCKET_NAME is required for R2 driver / Production.");
+  if (config.STORAGE_DRIVER === "r2") {
+    if (!config.R2_ACCOUNT_ID) errors.push("R2_ACCOUNT_ID is required for R2 driver.");
+    if (!config.R2_ACCESS_KEY_ID) errors.push("R2_ACCESS_KEY_ID is required for R2 driver.");
+    if (!config.R2_SECRET_ACCESS_KEY) errors.push("R2_SECRET_ACCESS_KEY is required for R2 driver.");
+    if (!config.R2_BUCKET_NAME) errors.push("R2_BUCKET_NAME is required for R2 driver.");
   }
 
   // 2. Cache / Redis checks
-  if (config.CACHE_DRIVER === "redis" || config.NODE_ENV === "production") {
-    if (!config.UPSTASH_REDIS_REST_URL) errors.push("UPSTASH_REDIS_REST_URL is required for Redis driver / Production.");
-    if (!config.UPSTASH_REDIS_REST_TOKEN) errors.push("UPSTASH_REDIS_REST_TOKEN is required for Redis driver / Production.");
+  if (config.CACHE_DRIVER === "redis") {
+    if (!config.UPSTASH_REDIS_REST_URL) errors.push("UPSTASH_REDIS_REST_URL is required for Redis driver.");
+    if (!config.UPSTASH_REDIS_REST_TOKEN) errors.push("UPSTASH_REDIS_REST_TOKEN is required for Redis driver.");
   }
 
   // 3. Queue / QStash checks
-  if (config.QUEUE_DRIVER === "qstash" || config.NODE_ENV === "production") {
-    if (!config.QSTASH_TOKEN) errors.push("QSTASH_TOKEN is required for QStash driver / Production.");
+  if (config.QUEUE_DRIVER === "qstash") {
+    if (!config.QSTASH_TOKEN) errors.push("QSTASH_TOKEN is required for QStash driver.");
   }
 
   // 4. Turso Database credentials check
-  if (config.NODE_ENV === "production") {
-    if (!config.TURSO_DATABASE_URL) errors.push("TURSO_DATABASE_URL is required for Turso Database / Production.");
+  if (config.TURSO_DATABASE_URL) {
+    if (!config.TURSO_AUTH_TOKEN) {
+      errors.push("TURSO_AUTH_TOKEN is required when TURSO_DATABASE_URL is provided.");
+    }
   }
 
   if (errors.length > 0) {
-    console.error("❌ Production/Driver environment constraints failed:\n" + errors.join("\n"));
-    if (config.NODE_ENV === "production") {
-      throw new Error("Missing required cloud configuration environment variables in PRODUCTION:\n" + errors.join(", "));
-    } else {
-      console.warn("⚠️ Warning: Missing cloud variables for active non-local backend drivers. System may encounter issues if these are triggered.");
-    }
+    console.error("❌ Driver environment constraints failed:\n" + errors.join("\n"));
+    throw new Error("Missing required cloud configuration environment variables:\n" + errors.join(", "));
   }
 
   return config;
