@@ -1,4 +1,4 @@
-import { StorageDriver } from "./adapter";
+import { StorageDriver } from "./adapter.js";
 import * as fs from "fs";
 import * as path from "path";
 

@@ -1,4 +1,4 @@
-import { QueueDriver, QueueJob } from "./adapter";
+import { QueueDriver, QueueJob } from "./adapter.js";
 
 export class LocalQueueDriver implements QueueDriver {
   private jobs = new Map<string, QueueJob>();

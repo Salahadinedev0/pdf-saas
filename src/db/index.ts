@@ -1,7 +1,7 @@
 import { drizzle } from "drizzle-orm/libsql";
 import { createClient } from "@libsql/client";
-import { envConfig } from "../lib/config";
-import * as schema from "./schema";
+import { envConfig } from "../lib/config.js";
+import * as schema from "./schema.js";
 import fs from "node:fs";
 import path from "node:path";
 
