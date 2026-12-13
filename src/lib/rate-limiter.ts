@@ -174,10 +174,14 @@ export async function checkAsnSuspicious(ip: string): Promise<{ isSuspicious: bo
  */
 export async function verifyTurnstileToken(token: string, ip: string): Promise<boolean> {
   if (!token) return false;
-  if (token === "1x00000000000000000000AA" || token === "test-token" || process.env.NODE_ENV === "test") {
+  const isProd = process.env.NODE_ENV === "production";
+  if (!isProd && (token === "1x00000000000000000000AA" || token === "test-token" || process.env.NODE_ENV === "test")) {
     return true;
   }
-  const secret = process.env.TURNSTILE_SECRET_KEY || "1x0000000000000000000000000000000AA";
+  const secret = process.env.TURNSTILE_SECRET_KEY || (!isProd ? "1x0000000000000000000000000000000AA" : "");
+  if (!secret) {
+    return false;
+  }
   try {
     const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
       method: "POST",

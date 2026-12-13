@@ -368,8 +368,17 @@ où ymin, xmin, ymax, xmax sont les coordonnées entières normalisées de 0 à 
 
   // API Route: CPU Profiling for performance debugging (Protected by token)
   app.get("/api/debug/cpu-profile", async (req, res) => {
-    const token = req.query.token || req.headers["x-debug-token"];
-    if (token !== "saas-perf-debug-2026") {
+    const expectedToken = process.env.DEBUG_PROFILER_TOKEN;
+    if (!expectedToken) {
+      return res.status(403).json({ error: "CPU Profiler is disabled. Configure DEBUG_PROFILER_TOKEN to enable." });
+    }
+
+    const rawToken = req.query.token || req.headers["x-debug-token"];
+    const providedToken = Array.isArray(rawToken) ? String(rawToken[0] || "") : String(rawToken || "");
+    const providedBuf = Buffer.from(providedToken);
+    const expectedBuf = Buffer.from(expectedToken);
+
+    if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
       log.warn({ ip: req.ip }, "[SECURITY] Unauthenticated access attempt to Protected CPU Profiler.");
       return res.status(401).json({ error: "Unauthorized. Safe debug credentials required." });
     }
@@ -899,7 +908,7 @@ où ymin, xmin, ymax, xmax sont les coordonnées entières normalisées de 0 à 
       res.status(500).json({
         status: "FAILURE",
         error: e.message,
-        stack: e.stack
+        ...(process.env.NODE_ENV !== "production" ? { stack: e.stack } : {})
       });
     }
   });

@@ -163,3 +163,10 @@ Pour la configuration détaillée de l'autoscaling horizontal sur **Google Cloud
 - `GET /api/ocr/languages` — Langues OCR disponibles (incluant `ara` pour l'arabe)
 - `POST /api/gdpr/delete-my-ip` — Suppression des données et fichiers liés à l'IP cliente
 - `POST /api/abuse/report` — Signalement d'abus
+
+---
+
+## Licence
+
+Ce projet est distribué sous licence **MIT**. Consultez le fichier [`LICENSE`](./LICENSE) pour plus d'informations.
+

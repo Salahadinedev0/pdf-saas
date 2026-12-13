@@ -6,3 +6,11 @@ coverage/
 *.log
 .env*
 !.env.example
+storage/
+test-results/
+playwright-report/
+*.db
+*.db-journal
+*.db-wal
+*.cpuprofile
+

@@ -15,7 +15,7 @@ export const options = {
   },
 };
 
-const BASE_URL = __ENV.BASE_URL || "https://ais-dev-ucaavvj5zgcspb5jbin4r4-129774502289.europe-west2.run.app";
+const BASE_URL = __ENV.BASE_URL || "http://localhost:3000";
 
 // Helper for mock PDF compilation
 const mockPdfBuffer = [
