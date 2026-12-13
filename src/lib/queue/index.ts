@@ -1,7 +1,7 @@
-import { QueueDriver, QueueJob } from "./adapter.js";
-import { LocalQueueDriver } from "./local.js";
-import { QStashQueueDriver } from "./qstash.js";
-import { envConfig } from "../config.js";
+import { QueueDriver, QueueJob } from "./adapter";
+import { LocalQueueDriver } from "./local";
+import { QStashQueueDriver } from "./qstash";
+import { envConfig } from "../config";
 
 function createQueueDriver(): QueueDriver {
   if (envConfig.QUEUE_DRIVER === "qstash") {

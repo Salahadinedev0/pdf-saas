@@ -1,4 +1,4 @@
-import { CacheDriver } from "./adapter.js";
+import { CacheDriver } from "./adapter";
 import Redis from "ioredis";
 
 // Single shared connection across the application (pooling)

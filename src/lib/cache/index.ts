@@ -1,7 +1,7 @@
-import { CacheDriver } from "./adapter.js";
-import { LocalCacheDriver } from "./local.js";
-import { RedisCacheDriver } from "./redis.js";
-import { envConfig } from "../config.js";
+import { CacheDriver } from "./adapter";
+import { LocalCacheDriver } from "./local";
+import { RedisCacheDriver } from "./redis";
+import { envConfig } from "../config";
 
 function createCacheDriver(): CacheDriver {
   if (envConfig.CACHE_DRIVER === "redis") {

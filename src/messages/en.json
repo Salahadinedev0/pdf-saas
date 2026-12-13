@@ -16,25 +16,25 @@
     "featureTitle1": "Dual Parsing & Real OCR",
     "featureDesc1": "We do not just dump raw text. We retain spacing, tables, checkboxes, and handle scannings with high-defense tesseract workers.",
     "featureTitle2": "AI-Powered Spatial Vision",
-    "featureDesc2": "Our Solution B maps page layouts using Gemini Vision, restoring dual-page forms and precise blanks structure.",
+    "featureDesc2": "Our AI technology maps page layouts using Gemini Vision, restoring dual-page forms and precise blanks structure.",
     "featureTitle3": "Modern Security & Sovereignty",
     "featureDesc3": "Your files never persist statically. Rate limits protect against abuse and Sentry keeps execution perfectly healthy.",
     "trustTitle": "A Professional Standard",
     "trustSubtitle": "Built for users who require spatial integrity and exact line alignments on important form conversions."
   },
   "converter": {
-    "title": "PDF Converter & Smart OCR Engine",
-    "subtitle": "Drag in any physical scan or vector PDF to extract clear Microsoft Word formats.",
-    "dropzoneTitle": "Drop your PDF file here",
-    "dropzoneSubtitle": "or click to select from file browser (Up to 10 MB)",
+    "title": "PDF to Word Converter — Free Intelligent OCR Engine",
+    "subtitle": "Convert any scan or vector PDF into a faithful, editable Microsoft Word document. Fast, accurate, no sign-up required.",
+    "dropzoneTitle": "Drop your PDF here for instant conversion",
+    "dropzoneSubtitle": "or click to browse your files — PDFs and scans accepted (Max 10 MB)",
     "methodTitle": "Choose Processing Solution",
-    "option1Title": "Option 1 — AI-Powered (Solution B)",
+    "option1Title": "AI Conversion — Intelligent Visual Analysis",
     "option1Desc": "Visual Layout Analysis via Gemini Vision. Intelligently reconstructs double form-sheet alignments, checkboxes, and exact line underlines.",
     "option1Footer": "Currently free today during public pilot",
     "option1Badge": "✨ FREE DURING TRIAL — SOON PRO",
     "option1TrialNote": "This AI-powered layout visual generator status is temporary preview. Standard pricing applies in the future.",
-    "option2Title": "Option 2 — Standard Parser",
-    "option2Desc": "Fast offline-compatible parsing. Direct word layout extraction with automatic Tesseract.js OCR engine for low-contrast scannings.",
+    "option2Title": "Instant PDF Extraction — 100% Free & Unlimited",
+    "option2Desc": "Fast offline-compatible parsing. Direct word layout extraction with automatic Tesseract.js OCR engine for low-contrast scannings. No sign-up required. Your data stays on your device, ensuring complete privacy.",
     "option2Footer": "Always free and unlimited",
     "languagesTitle": "OCR Language Packs",
     "languagesLabel": "Select language packages to load for physical text recognition:",
@@ -69,7 +69,7 @@
     "proPrice": "$19",
     "proDesc": "Tailored for heavy multi-fiche structures and twin visual forms.",
     "proFeatures": [
-      "Full Solution B (Gemini Vision) Enabled",
+      "Full AI Vision Engine (Gemini Vision) Enabled",
       "Unlimited double form reconstruction",
       "Infinite multi-page queue prioritization",
       "Priority live email support"
@@ -89,7 +89,7 @@
     "comparisonTitle": "Compare Processing Options",
     "featureColumn": "Features & Formats",
     "stdColumn": "Standard Parser",
-    "aiColumn": "AI Vision (Solution B)"
+    "aiColumn": "AI Vision Engine"
   },
   "about": {
     "title": "About Our Spatial Reconstruction SaaS",

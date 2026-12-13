@@ -42,7 +42,8 @@ async function runDbTests() {
         error TEXT,
         source_hash TEXT,
         quarantined INTEGER NOT NULL DEFAULT 0,
-        version_pointer TEXT NOT NULL DEFAULT 'latest'
+        version_pointer TEXT NOT NULL DEFAULT 'latest',
+        ocr_langs TEXT
       );
     `);
 

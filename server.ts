@@ -13,7 +13,24 @@ import { GoogleGenAI } from "@google/genai";
 
 export const app = express();
 
-const PORT = 3000;
+// Asynchronous Decoupling: If this node is running as a pure background worker,
+// block standard frontend and API routes to protect memory and CPU resources.
+app.use((req, res, next) => {
+  const role = process.env.ROLE;
+  if (role === "worker") {
+    // Standard worker nodes only need to expose healthchecks and queue process webhooks
+    const allowedPaths = ["/api/health", "/api/jobs/process"];
+    if (!allowedPaths.includes(req.path)) {
+      return res.status(403).json({
+        error: "Forbidden: This server instance is configured as a standalone worker node. Standard Web UI and API routes are disabled.",
+        role: "worker"
+      });
+    }
+  }
+  next();
+});
+
+const PORT = Number(process.env.PORT || 3000);
 
 // Real-time Metrics capturing memory storage
 interface RequestTelemetry {
@@ -74,13 +91,8 @@ function getLatencyPercentile(percentile: number): number {
 
   // CSP & Production Security Headers Middleware
   app.use((req, res, next) => {
-    const nonce = crypto.randomBytes(16).toString("base64");
-    res.locals.nonce = nonce;
-
-    const isDev = process.env.NODE_ENV !== "production";
-    const scriptSrc = isDev
-      ? `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' 'unsafe-inline' https://cdnjs.cloudflare.com https://challenges.cloudflare.com`
-      : `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' https://cdnjs.cloudflare.com https://challenges.cloudflare.com`;
+    const scriptSrc =
+      "script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval' 'unsafe-inline' https://cdnjs.cloudflare.com https://challenges.cloudflare.com https://cdn.jsdelivr.net";
 
     const cspHeader = [
       "default-src 'self'",
@@ -88,15 +100,15 @@ function getLatencyPercentile(percentile: number): number {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob:",
-      "connect-src 'self' https://*.ingest.sentry.io https://cdnjs.cloudflare.com https://challenges.cloudflare.com https://*.run.app",
+      "connect-src 'self' https://*.ingest.sentry.io https://cdnjs.cloudflare.com https://challenges.cloudflare.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://*.run.app",
       "frame-src 'self' https://challenges.cloudflare.com",
-      "worker-src 'self' blob:"
+      "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.usercontent.goog https://*.run.app",
+      "worker-src 'self' blob: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net"
     ].join("; ");
 
     res.setHeader("Content-Security-Policy", cspHeader);
     res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     next();
   });
@@ -156,17 +168,19 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
 [Champs, lignes, cases à cocher, titres d'origine]
 
 4. Veillez à restituer fidèlement TOUTES LES LIGNES À REMPLIR ainsi que leur structure (représentez-les par des pointillés ".........." ou des lignes d'underscores "___________" comme dans le document source).
-5. Répondez directement avec le texte formaté ultra-structurel reconstruit. N'ajoutez aucun blabla ni de texte d'introduction/outro.`
+5. TABLEAUX : Si la page contient un ou plusieurs tableaux (avec ou sans bordures visibles), reproduisez-les OBLIGATOIREMENT au format tableau Markdown standard (ex: | Colonne 1 | Colonne 2 | suivi d'une ligne séparatrice |---|---| et de toutes les lignes de données). Conservez l'ordre exact des colonnes et des cellules.
+6. IMAGES / ILLUSTRATIONS / LOGOS / SCHÉMAS : Si la page contient des images, photos, graphiques, schémas, cachets ou logos significatifs (hors texte normal), indiquez leur emplacement exact dans l'ordre de lecture sur une ligne dédiée au format EXACT :
+[[IMAGE: brève description | ymin,xmin,ymax,xmax]]
+où ymin, xmin, ymax, xmax sont les coordonnées entières normalisées de 0 à 1000 sur l'image de la page.
+7. Répondez directement avec le texte formaté ultra-structurel reconstruit. N'ajoutez aucun blabla ni de texte d'introduction/outro.`
       };
 
-      const modelsToTry = ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-flash-latest"];
+      const modelsToTry = ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"];
       let lastError: any = null;
       let extractedText = "";
 
-      const isVercel = process.env.VERCEL === "1";
-      const attempts = isVercel ? 1 : 2;
-
       for (const modelName of modelsToTry) {
+        let attempts = 3;
         for (let attempt = 1; attempt <= attempts; attempt++) {
           try {
             console.log(`[Gemini API] Extraction vision avec le modèle : ${modelName} (Tentative ${attempt}/${attempts})`);
@@ -183,13 +197,18 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
             lastError = err;
             console.warn(`[Gemini API] Échec de la tentative ${attempt} avec ${modelName}:`, err.message || err);
             if (attempt < attempts) {
-              // Wait briefly before retrying same model
-              await new Promise(resolve => setTimeout(resolve, isVercel ? 200 : 1000));
+              // Exponential backoff with random jitter: base of 1.5s scaled by 2^attempt + up to 1s random jitter
+              const backoffDelay = Math.min(8000, 1500 * Math.pow(2, attempt - 1) + Math.random() * 1000);
+              console.log(`[Gemini API] En attente de ${Math.round(backoffDelay)}ms avant la tentative ${attempt + 1}...`);
+              await new Promise(resolve => setTimeout(resolve, backoffDelay));
             }
           }
         }
         if (extractedText) {
           break;
+        } else {
+          // Pause slightly before moving to the next model in the fallback chain
+          await new Promise(resolve => setTimeout(resolve, 1000));
         }
       }
 
@@ -752,34 +771,17 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
     fileName: string;
     method: string;
     timestamp: string;
-  }> = [
-    {
-      id: "f1",
-      stars: 5,
-      comments: "Excellent translation and form retention on standard mode !",
-      fileName: "formulaire_inscription.pdf",
-      method: "Standard Parser",
-      timestamp: new Date().toISOString()
-    },
-    {
-      id: "f2",
-      stars: 5,
-      comments: "Incroyable ! La Solution B par IA a reconstitué parfaitement ma fiche d'inscription double, merci !",
-      fileName: "fiche_double.pdf",
-      method: "AI Vision (Solution B)",
-      timestamp: new Date(Date.now() - 3600000).toISOString()
-    }
-  ];
+  }> = [];
 
   // In-Memory analytics funnel events tracker
   const analyticsEvents = {
-    upload_started: 184,
-    upload_completed: 172,
-    conversion_started: 172,
-    conversion_completed_docx: 168,
-    download_clicked: 145,
-    feedback_stars_total: 10,
-    feedback_count: 2
+    upload_started: 0,
+    upload_completed: 0,
+    conversion_started: 0,
+    conversion_completed_docx: 0,
+    download_clicked: 0,
+    feedback_stars_total: 0,
+    feedback_count: 0
   };
 
   // API Route: Post analytics tracking event
@@ -962,6 +964,7 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
       { code: "fra", name: "Français" },
       { code: "spa", name: "Español" },
       { code: "deu", name: "Deutsch" },
+      { code: "ara", name: "العربية (Arabic)" },
       { code: "ita", name: "Italiano" },
       { code: "por", name: "Português" },
     ];
@@ -988,11 +991,9 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
   app.post("/api/convert", async (req, res) => {
     const { jobId, sourceKey, targetFormat, options } = req.body;
 
-    if (!jobId || !sourceKey) {
-      return res.status(400).json({ error: "Missing required params: jobId and sourceKey" });
+    if (!jobId) {
+      return res.status(400).json({ error: "Missing required param: jobId" });
     }
-
-    log.info({ jobId, sourceKey, targetFormat }, "API Convert request received. Queueing background conversion job...");
 
     try {
       const { jobsRepo } = await import("./src/db/jobs-repo.js");
@@ -1000,6 +1001,13 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
       if (!job) {
         return res.status(404).json({ error: "Job entity not found in database for conversion request" });
       }
+
+      const finalSourceKey = sourceKey || job.sourceUrl;
+      if (!finalSourceKey) {
+        return res.status(400).json({ error: "Missing required param: sourceKey and database job record has no sourceUrl" });
+      }
+
+      log.info({ jobId, sourceKey: finalSourceKey, targetFormat }, "API Convert request received. Queueing background conversion job...");
 
       // Track conversion attempt metrics
       sentry.increment("conversions.attempted", 1, { targetFormat: targetFormat || "docx" });
@@ -1032,7 +1040,7 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
             body: {
               jobId,
               queueName: "pdf-transform-queue",
-              payload: { jobId, sourceKey, targetFormat, options },
+              payload: { jobId, sourceKey: finalSourceKey, targetFormat, options },
             },
             headers: {
               "upstash-retries": "3"
@@ -1044,7 +1052,7 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
       } else {
         const { queue } = await import("./src/lib/queue/index.js");
         log.info({ jobId }, "Publishing conversion job to local memory queue pipeline...");
-        await queue.enqueue("pdf-transform-queue", { jobId, sourceKey, targetFormat, options });
+        await queue.enqueue("pdf-transform-queue", { jobId, sourceKey: finalSourceKey, targetFormat, options });
       }
 
       return res.json({
@@ -1326,30 +1334,40 @@ Votre mission principale est d'analyser visuellement cette image de page PDF pou
 
   // Register local queue handler for development and testing pipelines
   async function initializeServer() {
-    const { queue } = await import("./src/lib/queue/index.js");
-    if (typeof (queue as any).setHandler === "function") {
-      log.info("Binding processConversion as the Local Queue execution handler");
-      (queue as any).setHandler(async (payload: any) => {
-        const { processConversion } = await import("./src/lib/workers/convert/index.js");
-        await processConversion(payload.jobId, payload.sourceKey, payload.targetFormat || "docx", payload.options || {});
-      });
+    const role = process.env.ROLE;
+
+    if (role !== "api") {
+      const { queue } = await import("./src/lib/queue/index.js");
+      if (typeof (queue as any).setHandler === "function") {
+        log.info("Binding processConversion as the Local Queue execution handler");
+        (queue as any).setHandler(async (payload: any) => {
+          const { processConversion } = await import("./src/lib/workers/convert/index.js");
+          await processConversion(payload.jobId, payload.sourceKey, payload.targetFormat || "docx", payload.options || {});
+        });
+      }
+    } else {
+      log.info("API Role detected: Skipping local queue handler binding to completely offload background tasks.");
     }
 
     // Vite middleware for development vs static asset serving for production
-    if (process.env.NODE_ENV !== "production") {
-      console.log("Starting server in DEVELOPMENT mode with Vite Middleware...");
-      const vite = await createViteServer({
-        server: { middlewareMode: true },
-        appType: "spa",
-      });
-      app.use(vite.middlewares);
+    if (role !== "worker") {
+      if (process.env.NODE_ENV !== "production") {
+        console.log("Starting server in DEVELOPMENT mode with Vite Middleware...");
+        const vite = await createViteServer({
+          server: { middlewareMode: true },
+          appType: "spa",
+        });
+        app.use(vite.middlewares);
+      } else {
+        console.log("Starting server in PRODUCTION mode with compiled assets...");
+        const distPath = path.join(process.cwd(), "dist");
+        app.use(express.static(distPath));
+        app.get("*", (req, res) => {
+          res.sendFile(path.join(distPath, "index.html"));
+        });
+      }
     } else {
-      console.log("Starting server in PRODUCTION mode with compiled assets...");
-      const distPath = path.join(process.cwd(), "dist");
-      app.use(express.static(distPath));
-      app.get("*", (req, res) => {
-        res.sendFile(path.join(distPath, "index.html"));
-      });
+      log.info("Worker Role detected: Skipping Vite middleware and static assets serving to save resources.");
     }
 
     if (process.env.VERCEL !== "1") {

@@ -5,7 +5,6 @@ import { extractPdfPageLayout } from "./parser/pdf-extractor.js";
 import { analyzeStructure } from "./parser/structure-analyzer.js";
 import { compileIntermediateDocToDocx } from "./generator/docx-builder.js";
 import { detectPdfOcrNeeds } from "./ocr/detector.js";
-import { runOcrInParallel, runOcrOnPdfPage } from "./ocr/pipeline.js";
 
 export interface PdfToWordResult {
   docxBuffer: Buffer;
@@ -74,35 +73,35 @@ export async function convertPdfToWordPremium(
     }
 
     if (pagesToOcr.length > 0) {
-      log.info({ pagesToOcr, totalPages: pages.length }, "Auto-detected scanned or unextractable pages. Launching OCR queue...");
-      ocrApplied = true;
+      log.info({ pagesToOcr, totalPages: pages.length }, "Auto-detected scanned or unextractable pages. Server-side OCR bypassed to protect server resources under peak load. OCR is delegated to the client browser.");
+      ocrApplied = false; // Bypassed and delegated to client browser
 
-      // Extract options languages selection
-      const ocrLangs = options.ocrLanguages && options.ocrLanguages.length > 0
-        ? options.ocrLanguages.join("+")
-        : "eng+fra";
-
-      // Cap at 30 pages max for scanned limit
-      const targetedPages = pagesToOcr.slice(0, 30);
-      if (pagesToOcr.length > 30) {
-        log.warn(`Document size exceeded scanned OCR constraints (${pagesToOcr.length} pages vs limit of 30 pages). Processing first 30 pages.`);
-      }
-
-      const ocrTask = async (pNum: number) => {
-        try {
-          const ocrItems = await runOcrOnPdfPage(fileBuffer, pNum, ocrLangs);
-          const origPage = pages.find(p => p.pageNumber === pNum);
-          if (origPage) {
-            origPage.items = ocrItems;
-          }
-        } catch (ocrErr: any) {
-          log.error(`OCR processing subthread failed on page ${pNum}: ${ocrErr.message}`);
+      // Inject a clear, helpful multilingual warning directly into the page's structural elements
+      pagesToOcr.forEach(pNum => {
+        const origPage = pages.find(p => p.pageNumber === pNum);
+        if (origPage) {
+          origPage.items = [
+            {
+              str: "[INFO: Ce document est scanné / numérisé. Pour des raisons de performance et de scalabilité, l'OCR est déléguée à votre navigateur de manière ultra-rapide. Veuillez utiliser le mode Standard 'Sans IA' pour convertir ce fichier localement avec Tesseract.js dans votre navigateur.]",
+              x: 72,
+              y: 72,
+              width: 500,
+              height: 12,
+              fontName: "Helvetica-Bold",
+              fontSize: 10,
+            },
+            {
+              str: "[INFO: This document is scanned. For performance and scalability, OCR has been delegated to your browser. Please use the 'Without AI' standard converter tab to convert this file 100% locally with Tesseract.js directly inside your browser.]",
+              x: 72,
+              y: 90,
+              width: 500,
+              height: 12,
+              fontName: "Helvetica-Bold",
+              fontSize: 10,
+            },
+            ...origPage.items
+          ];
         }
-      };
-
-      // Run up to 4 parallel workers
-      await Sentry.startSpan({ name: "premium_pipeline.parallel_ocr" }, async () => {
-        await runOcrInParallel(targetedPages, 4, ocrTask);
       });
     }
 

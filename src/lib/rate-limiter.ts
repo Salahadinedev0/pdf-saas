@@ -1,4 +1,4 @@
-import { cache } from "./cache/index.js";
+import { cache } from "./cache/index";
 
 export interface RateLimitResult {
   allowed: boolean;

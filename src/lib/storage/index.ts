@@ -1,7 +1,7 @@
-import { StorageDriver } from "./adapter.js";
-import { LocalStorageDriver } from "./local.js";
-import { R2StorageDriver } from "./r2.js";
-import { envConfig } from "../config.js";
+import { StorageDriver } from "./adapter";
+import { LocalStorageDriver } from "./local";
+import { R2StorageDriver } from "./r2";
+import { envConfig } from "../config";
 
 function createStorageDriver(): StorageDriver {
   if (envConfig.STORAGE_DRIVER === "r2") {

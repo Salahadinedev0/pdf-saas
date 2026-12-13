@@ -1,5 +1,6 @@
 import { Table, TableRow, TableCell, Paragraph, TextRun, WidthType, BorderStyle, AlignmentType, ShadingType } from "docx";
 import { STYLES } from "./styles.js";
+import { sanitizeXmlString } from "../parser/rtl-fixer.js";
 
 export function buildDocxTable(rowTexts: string[][]): Table {
   // Determine max columns across rows to handle ragged rows cleanly
@@ -11,18 +12,23 @@ export function buildDocxTable(rowTexts: string[][]): Table {
 
     const cells = Array.from({ length: maxCols }).map((_, colIndex) => {
       const text = rowCells[colIndex] || "";
+      const isRtl = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(text);
+      const sanitized = sanitizeXmlString(text);
       
       const paragraph = new Paragraph({
+        bidirectional: isRtl,
         children: [
           new TextRun({
-            text,
+            text: sanitized,
             font: STYLES.fontBody,
             size: isHeader ? 22 : 18, // 11pt vs 9pt
             bold: isHeader,
             color: isHeader ? "FFFFFF" : STYLES.colors.darkNeutral,
+            rightToLeft: isRtl,
+            language: isRtl ? { bidirectional: "ar-SA" } : undefined,
           }),
         ],
-        alignment: AlignmentType.LEFT,
+        alignment: isRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
       });
 
       return new TableCell({
@@ -53,8 +59,13 @@ export function buildDocxTable(rowTexts: string[][]): Table {
     });
   });
 
+  const isRtlTable = rowTexts.some((row) =>
+    row.some((cell) => /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(cell || ""))
+  );
+
   return new Table({
     rows: tableRows,
+    visuallyRightToLeft: isRtlTable,
     width: {
       size: 100,
       type: WidthType.PERCENTAGE,

@@ -16,25 +16,25 @@
     "featureTitle1": "Duales Parsing & Echtes OCR",
     "featureDesc1": "Wir extrahieren nicht nur unstrukturierten Text. Wir bewahren Abstände, Tabellen, Kontrollkästchen und verarbeiten Scans mit hochgradig resilienten Tesseract-Workern.",
     "featureTitle2": "KI-gestützte räumliche Vision",
-    "featureDesc2": "Unsere Lösung B analysiert Seitenlayouts mit Gemini Vision, um doppelseitige Formulare und präzise Leerstellenstrukturen wiederherzustellen.",
+    "featureDesc2": "Unsere KI-Technologie analysiert Seitenlayouts mit Gemini Vision, um doppelseitige Formulare und präzise Leerstellenstrukturen wiederherzustellen.",
     "featureTitle3": "Moderne Sicherheit & Souveränität",
     "featureDesc3": "Ihre Dateien werden niemals dauerhaft gespeichert. Ratenbegrenzungen schützen vor Missbrauch und Sentry hält die Anwendung absolut stabil.",
     "trustTitle": "Ein professioneller Standard",
     "trustSubtitle": "Entwickelt für Anwender, die bei wichtigen Formularkonvertierungen absolute räumliche Integrität und exakte Zeilenausrichtung benötigen."
   },
   "converter": {
-    "title": "PDF-Konverter & Intelligente OCR-Engine",
-    "subtitle": "Ziehen Sie einen physischen Scan oder ein Vektor-PDF hierher, um saubere Microsoft Word-Formate zu generieren.",
-    "dropzoneTitle": "Ziehen Sie Ihre PDF-Datei hierher",
-    "dropzoneSubtitle": "oder klicken Sie, um Ihren Datei-Browser zu öffnen (bis zu 10 MB)",
+    "title": "PDF zu Word Konverter — Kostenlose intelligente OCR-Engine",
+    "subtitle": "Wandeln Sie jeden Scan oder Vektor-PDF in ein originalgetreues, bearbeitbares Word-Dokument um. Schnell, präzise, ohne Anmeldung.",
+    "dropzoneTitle": "PDF hier ablegen für sofortige Konvertierung",
+    "dropzoneSubtitle": "oder klicken Sie zum Durchsuchen Ihrer Dateien — PDFs und Scans akzeptiert (Max 10 MB)",
     "methodTitle": "Verarbeitungsmethode Auswählen",
-    "option1Title": "Option 1 — KI-gestützt (Lösung B)",
+    "option1Title": "KI-Konvertierung — Intelligente Visuelle Analyse",
     "option1Desc": "Visuelle Layout-Analyse über Gemini Vision. Rekonstruiert intelligent doppelseitige Formularausrichtungen, Kontrollkästchen und exakte Zeilenunterstreichungen.",
     "option1Footer": "Derzeit kostenlos während des öffentlichen Pilottests",
     "option1Badge": "✨ KOSTENLOS IN DER DEMO — BALD PRO",
     "option1TrialNote": "Dieser KI-gestützte Layout-Generator ist eine temporäre Testversion. Zukünftig gelten die Standardpreise.",
-    "option2Title": "Option 2 — Standard-Parser",
-    "option2Desc": "Schnelles, offline-kompatibles Parsing. Direkte Word-Layout-Extraktion mit automatischer Tesseract.js OCR-Engine für kontrastarme Scans.",
+    "option2Title": "Sofortige PDF-Extraktion — 100% Kostenlos & Unbegrenzt",
+    "option2Desc": "Schnelles, offline-kompatibles Parsing. Direkte Word-Layout-Extraktion mit automatischer Tesseract.js OCR-Engine für kontrastarme Scans. Keine Anmeldung erforderlich. Ihre Daten bleiben auf Ihrem Gerät und gewährleisten vollständige Privatsphäre.",
     "option2Footer": "Immer kostenlos und unbegrenzt",
     "languagesTitle": "OCR Sprachpakete",
     "languagesLabel": "Wählen Sie die zu ladenden Sprachpakete für die physische Texterkennung aus:",
@@ -69,7 +69,7 @@
     "proPrice": "19 €",
     "proDesc": "Maßgeschneidert für komplexe Formularstrukturen und zweiseitige Visualisierungen.",
     "proFeatures": [
-      "Vollständige Lösung B (Gemini Vision) aktiviert",
+      "Vollständige KI-Vision (Gemini Vision) aktiviert",
       "Unbegrenzte doppelte Formularrekonstruktion",
       "Unendliche Priorisierung von mehrseitigen Warteschlangen",
       "Priorisierter Live-E-Mail-Support"
@@ -89,7 +89,7 @@
     "comparisonTitle": "Verarbeitungsmethoden vergleichen",
     "featureColumn": "Funktionen & Formate",
     "stdColumn": "Standard-Parser",
-    "aiColumn": "KI-Vision (Lösung B)"
+    "aiColumn": "KI-Vision Engine"
   },
   "about": {
     "title": "Über unsere räumliche Rekonstruktions-SaaS",

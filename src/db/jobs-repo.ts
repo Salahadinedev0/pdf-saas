@@ -1,6 +1,6 @@
 import { eq, lt } from "drizzle-orm";
-import { db as defaultDb, DbClient } from "./index.js";
-import { jobs } from "./schema.js";
+import { db as defaultDb, DbClient } from "./index";
+import { jobs } from "./schema";
 
 export class JobsRepository {
   private db: DbClient;

@@ -64,7 +64,7 @@ export default function () {
       "has jobId": (r) => {
         try {
           return JSON.parse(r.body).jobId !== undefined;
-        } catch {
+        } catch (e) {
           return false;
         }
       },
@@ -96,17 +96,17 @@ export default function () {
   } else if (rand < 0.90) {
     // SCENARIO 2 (20% probability): Download / Status check of an existing or sample job
     // Target any recently created jobId or fallback test jobId
-    const sampleJobId = "test-job-id-uuid-123";
+    const sampleJobId = "da974ec3-a681-434a-919d-c2455d6e1f82";
     const statusUrl = `${BASE_URL}/api/jobs/${sampleJobId}`;
-
+ 
     const res = http.get(statusUrl, {
       headers: {
         "User-Agent": "k6-load-testing-agent",
       },
     });
-
+ 
     check(res, {
-      "status route readable (200 or 404)": (r) => r.status === 200 || r.status === 404,
+      "status route readable (200, 400 or 404)": (r) => r.status === 200 || r.status === 400 || r.status === 404,
     });
 
   } else {

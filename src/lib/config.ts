@@ -1,14 +1,16 @@
+import dotenv from "dotenv";
+dotenv.config({ override: true });
 import { z } from "zod";
 
 // Base schema that applies to both dev and prod
 const configSchema = z.object({
-  NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
+  NODE_ENV: z.enum(["development", "production", "test"]).default("production"),
   PORT: z.coerce.number().default(3000),
   
   // DRIVER SELECTION
-  STORAGE_DRIVER: z.enum(["local", "r2"]).default("local"),
-  CACHE_DRIVER: z.enum(["local", "redis"]).default("local"),
-  QUEUE_DRIVER: z.enum(["local", "qstash"]).default("local"),
+  STORAGE_DRIVER: z.enum(["local", "r2"]).default("r2"),
+  CACHE_DRIVER: z.enum(["local", "redis"]).default("redis"),
+  QUEUE_DRIVER: z.enum(["local", "qstash"]).default("qstash"),
 
   // LOCAL DRIVER CONFIG
   LOCAL_STORAGE_DIR: z.string().default(typeof process !== "undefined" && process.env.VERCEL === "1" ? "/tmp/storage" : "./storage"),
@@ -48,6 +50,22 @@ function loadConfig(): Config {
 
   const config = parsed.data;
 
+  // Determine if we are running in active production mode
+  const isProd = process.env.NODE_ENV === "production" || config.NODE_ENV === "production";
+
+  if (!isProd) {
+    // Graceful fallback to local if credentials aren't provided in non-production environments
+    if (!config.R2_ACCOUNT_ID || !config.R2_ACCESS_KEY_ID || !config.R2_SECRET_ACCESS_KEY || !config.R2_BUCKET_NAME) {
+      config.STORAGE_DRIVER = "local";
+    }
+    if (!config.UPSTASH_REDIS_REST_URL || !config.UPSTASH_REDIS_REST_TOKEN) {
+      config.CACHE_DRIVER = "local";
+    }
+    if (!config.QSTASH_TOKEN) {
+      config.QUEUE_DRIVER = "local";
+    }
+  }
+
   // STRICT CONDITIONAL CHECKS FOR PRODUCTION OR SPECIFIC DRIVER ACTIVATION
   const errors: string[] = [];
 
@@ -71,7 +89,10 @@ function loadConfig(): Config {
   }
 
   // 4. Turso Database credentials check
-  if (config.TURSO_DATABASE_URL) {
+  if (isProd) {
+    if (!config.TURSO_DATABASE_URL) errors.push("TURSO_DATABASE_URL is required in production.");
+    if (!config.TURSO_AUTH_TOKEN) errors.push("TURSO_AUTH_TOKEN is required in production.");
+  } else if (config.TURSO_DATABASE_URL) {
     if (!config.TURSO_AUTH_TOKEN) {
       errors.push("TURSO_AUTH_TOKEN is required when TURSO_DATABASE_URL is provided.");
     }
@@ -79,7 +100,11 @@ function loadConfig(): Config {
 
   if (errors.length > 0) {
     console.error("❌ Driver environment constraints failed:\n" + errors.join("\n"));
-    throw new Error("Missing required cloud configuration environment variables:\n" + errors.join(", "));
+    if (isProd) {
+      throw new Error("Missing required cloud configuration environment variables:\n" + errors.join(", "));
+    } else {
+      console.warn("⚠️ Continuing with partial config, but some drivers may fail if invoked.");
+    }
   }
 
   return config;

@@ -1,4 +1,4 @@
-import { CacheDriver } from "./adapter.js";
+import { CacheDriver } from "./adapter";
 
 export class LocalCacheDriver implements CacheDriver {
   private store = new Map<string, { value: any; expiresAt: number | null }>();

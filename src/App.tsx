@@ -6,10 +6,61 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { createWorker } from 'tesseract.js';
-import { Document, Packer, Paragraph, TextRun, HeadingLevel, PageBreak } from 'docx';
+import { Packer } from 'docx';
 import { NEXT_JS_TEMPLATES } from './templates';
 import { ConversionStatus, PDFPageData, ConversionResult, CodeTemplateFile } from './types';
 import { translations, Locale } from './locales';
+import { fixArabicAndRtlLine } from './lib/workers/convert/parser/rtl-fixer';
+import { extractBrowserPdfPageLayout, cropCanvasRegionToPng } from './lib/convert/browser-pdf-extract';
+import {
+  analyzeStructure,
+  parseAiPageOutputToElements,
+  type DocumentElement,
+} from './lib/workers/convert/parser/structure-analyzer';
+import type { ExtractedImage, RawTextItem } from './lib/workers/convert/parser/types';
+import { buildDocxDocument } from './lib/workers/convert/generator/docx-builder';
+
+const cleanSeparators = (text: string): string => {
+  if (!text) return "";
+  
+  // 1. Remove the exact visual blocks (including horizontal line above/below and spaces)
+  const blockRegex = /^[ \t]*={10,}[ \t]*\r?\n[ \t]*(?:FICHE\s*[\/\-]?\s*FORMULAIRE\s*\d*\s*\(?(?:GAUCHE|DROITE|SŒUR|SOEUR|1|2)?\)?)[ \t]*\r?\n[ \t]*={10,}[ \t]*\r?\n?/gim;
+  let cleaned = text.replace(blockRegex, "");
+
+  // 2. Fallback line-by-line removal to clean up any slight variations in whitespace or format
+  const lines = cleaned.split(/\r?\n/);
+  const resultLines: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    const upperLine = line.toUpperCase();
+    
+    // Check if the line is a section label or divider line near it
+    const isSeparatorLabel = upperLine.includes("FICHE / FORMULAIRE") || 
+                             upperLine.includes("FICHE/FORMULAIRE") || 
+                             (upperLine.includes("FORMULAIRE") && (upperLine.includes("GAUCHE") || upperLine.includes("DROITE") || upperLine.includes("SOEUR") || upperLine.includes("SŒUR")));
+                             
+    if (isSeparatorLabel) {
+      // If previous line was a visual divider (just '=' or '-'), remove it
+      if (resultLines.length > 0 && /^[=\-]+$/.test(resultLines[resultLines.length - 1].trim())) {
+        resultLines.pop();
+      }
+      // If next line is a visual divider, skip it
+      if (i + 1 < lines.length && /^[=\-]+$/.test(lines[i + 1].trim())) {
+        i++;
+      }
+      continue; // Skip the label itself
+    }
+    
+    // Apply Arabic and RTL line reconstruction
+    const processedLine = fixArabicAndRtlLine(lines[i]);
+    resultLines.push(processedLine);
+  }
+  
+  // Clean up any double or multiple consecutive empty lines to keep the document pristine
+  let joined = resultLines.join('\n');
+  joined = joined.replace(/\n{3,}/g, '\n\n');
+  return joined.trim();
+};
 
 export default function App() {
   // Detect starting language from URL prefix immediately on render
@@ -33,21 +84,10 @@ export default function App() {
   })();
 
   // Detect starting route from URL prefix immediately on render
-  const initialRoute = (() => {
-    if (typeof window !== 'undefined') {
-      const path = window.location.pathname;
-      const cleanPath = path.replace(/^\/(en|fr|es|de)/, '').replace(/\/$/, '');
-      if (cleanPath === '/convert') return 'convert';
-      if (cleanPath === '/pricing') return 'pricing';
-      if (cleanPath === '/about') return 'about';
-      if (cleanPath === '/codebase') return 'codebase';
-      if (cleanPath === '/sentry') return 'sentry';
-    }
-    return 'home';
-  })();
+  const initialRoute = 'convert';
 
   // Navigation / Route state
-  const [currentRoute, setCurrentRoute] = useState<'home' | 'convert' | 'pricing' | 'about' | 'codebase' | 'sentry'>(initialRoute);
+  const [currentRoute, setCurrentRoute] = useState<'home' | 'convert' | 'pricing' | 'about' | 'codebase' | 'sentry'>('convert');
   const [activeTab, setActiveTab] = useState<'converter' | 'compress' | 'scaffold' | 'sentry'>('converter');
   const [language, setLanguage] = useState<Locale>(initialLanguage);
   const [darkMode, setDarkMode] = useState<boolean>(false);
@@ -228,6 +268,7 @@ export default function App() {
     { code: "fra", name: "Français", status: "not_downloaded" },
     { code: "spa", name: "Español", status: "not_downloaded" },
     { code: "deu", name: "Deutsch", status: "not_downloaded" },
+    { code: "ara", name: "العربية (Arabic)", status: "not_downloaded" },
   ]);
   const [selectedLangs, setSelectedLangs] = useState<string[]>(['eng', 'fra', 'deu']);
   const [formatRetention, setFormatRetention] = useState<'structured' | 'flow' | 'text'>('structured');
@@ -248,46 +289,7 @@ export default function App() {
   const [sentryErrorTriggered, setSentryErrorTriggered] = useState<boolean>(false);
   const [sentryResponse, setSentryResponse] = useState<any>(null);
 
-  // Cloud Infrastructure Diagnostique States
-  const [infraTestResult, setInfraTestResult] = useState<any>(null);
-  const [infraLoading, setInfraLoading] = useState<boolean>(false);
-  const [testStorageResult, setTestStorageResult] = useState<any>(null);
-  const [testStorageLoading, setTestStorageLoading] = useState<boolean>(false);
-
-  // Trigger stack infrastructure diagnostics testing
-  const runInfraTests = async () => {
-    setInfraLoading(true);
-    try {
-      const res = await fetch('/api/test-infra', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ driverType: 'all' })
-      });
-      const data = await res.json();
-      setInfraTestResult(data);
-    } catch (err: any) {
-      setInfraTestResult({ error: err.toString() });
-    } finally {
-      setInfraLoading(false);
-    }
-  };
-
-  const triggerTestStorage = async () => {
-    setTestStorageLoading(true);
-    try {
-      const res = await fetch('/api/test-storage', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: `Manual validation click on App preview at: ${new Date().toISOString()}` })
-      });
-      const data = await res.json();
-      setTestStorageResult(data);
-    } catch (err: any) {
-      setTestStorageResult({ error: err.toString() });
-    } finally {
-      setTestStorageLoading(false);
-    }
-  };
+  // Unused diagnostics states and functions removed
 
   // --- Production Security Dispatchers ---
   const handleGdprDeleteIP = async () => {
@@ -366,7 +368,7 @@ export default function App() {
           stars: finalStars,
           comments: feedbackText || 'Aucun commentaire',
           fileName: result?.fileName || selectedFile?.name || 'document_converti.pdf',
-          method: useAI ? 'AI Vision (Solution B)' : 'Standard Parser',
+          method: useAI ? 'AI Vision' : 'Standard Parser',
         })
       });
       if (res.ok) {
@@ -684,7 +686,7 @@ export default function App() {
       addLog(`Début de l'analyse du document: ${selectedFile.name}`);
       addLog(`Taille détectée: ${(selectedFile.size / 1024).toFixed(1)} KB`);
       if (useAI) {
-        addLog(`✨ Mode Solution B : Analyse Visuelle par IA (Vision Multimodale) activé.`);
+        addLog(`✨ Mode IA : Analyse Visuelle par IA (Vision Multimodale) activé.`);
       }
 
       const pdfjsLib = (window as any).pdfjsLib;
@@ -704,49 +706,71 @@ export default function App() {
       setProgressPercent(25);
 
       const parsedPages: PDFPageData[] = [];
+      const allDocElements: DocumentElement[] = [];
+
+      const formatElementsPreview = (elems: DocumentElement[]): string => {
+        return elems
+          .map((el) => {
+            if (el.type === 'table') {
+              return el.rows.map((r) => `| ${r.join(' | ')} |`).join('\n');
+            }
+            if (el.type === 'image') {
+              return `[🖼️ Image: ${el.name} (${el.width}x${el.height})]`;
+            }
+            if (el.type === 'heading' || el.type === 'paragraph') {
+              return el.text;
+            }
+            if (el.type === 'list-item') {
+              return `${el.bulletType === 'bullet' ? '•' : '1.'} ${el.text}`;
+            }
+            return '';
+          })
+          .filter(Boolean)
+          .join('\n\n');
+      };
 
       for (let i = 1; i <= numPages; i++) {
         setConversionStatus('parsing');
         addLog(`Lecture de la page ${i}/${numPages}...`);
-        
+
         const page = await pdf.getPage(i);
-        const textContent = await page.getTextContent();
-        
-        // Extract raw text for analytics
-        const textItems = textContent.items.map((item: any) => item.str);
-        const pageText = textItems.join(' ').trim();
+        const extractedPage = await extractBrowserPdfPageLayout(pdfjsLib, page, i);
+
+        const pageText = extractedPage.items.map((item) => item.str).join(' ').trim();
         const wordCount = pageText.split(/\s+/).filter(Boolean).length;
 
-        addLog(`Page ${i}: Analyse de la structure.`);
+        addLog(
+          `Page ${i}: Analyse de la structure (${extractedPage.items.length} blocs texte, ${extractedPage.images?.length || 0} image(s) détectée(s)).`
+        );
 
         let finalPageText = '';
         let ocrApplied = false;
+        let pageElements: DocumentElement[] = [];
 
         if (useAI) {
-          setConversionStatus('ocr'); // Set a dynamic processing state
+          setConversionStatus('ocr');
           ocrApplied = true;
-          // Render page to optimized DPI canvas to get perfectly sized images for Gemini Vision (avoiding Vercel payload/timeout limits)
-          const viewport = page.getViewport({ scale: 1.2 });
+          const viewport = page.getViewport({ scale: 2.0 });
           const canvas = document.createElement('canvas');
           const context = canvas.getContext('2d');
           canvas.height = viewport.height;
           canvas.width = viewport.width;
 
           if (context) {
-            addLog(`Page ${i}: Extraction optimisée de l'agencement visuel...`);
+            addLog(`Page ${i}: Extraction haute-définition de l'agencement visuel...`);
             await page.render({ canvasContext: context, viewport }).promise;
-            const imageUrl = canvas.toDataURL('image/jpeg', 0.80);
+            const imageUrl = canvas.toDataURL('image/jpeg', 0.95);
 
-            addLog(`Page ${i}: Envoi en cours de l'image à l'API Gemini Vision (Modèle gemini-2.5-flash)...`);
-            
+            addLog(`Page ${i}: Envoi en cours de l'image à l'API Gemini Vision...`);
+
             const response = await fetch('/api/gemini/analyze', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ imageBase64: imageUrl })
+              body: JSON.stringify({ imageBase64: imageUrl }),
             });
 
-            const contentType = response.headers.get("content-type");
-            if (!response.ok || !contentType || !contentType.includes("application/json")) {
+            const contentType = response.headers.get('content-type');
+            if (!response.ok || !contentType || !contentType.includes('application/json')) {
               const responseText = await response.text();
               let errorMsg = `Erreur lors de l'analyse visuelle par l'IA.`;
               if (!response.ok) {
@@ -763,22 +787,45 @@ export default function App() {
             }
 
             const data = await response.json();
-            finalPageText = data.text;
-            addLog(`Page ${i}: Analyse visuelle IA terminée avec succès ! (${finalPageText.substring(0, 100)}...)`);
+            const cleanedAiText = cleanSeparators(data.text);
+            const aiParsed = parseAiPageOutputToElements(cleanedAiText, (ymin, xmin, ymax, xmax) =>
+              cropCanvasRegionToPng(canvas, ymin, xmin, ymax, xmax)
+            );
+            pageElements = aiParsed.elements;
+            finalPageText = aiParsed.cleanDisplayText;
+
+            const tableCount = pageElements.filter((e) => e.type === 'table').length;
+            const imgCount = pageElements.filter((e) => e.type === 'image').length;
+            addLog(
+              `Page ${i}: Analyse visuelle IA terminée ! (${tableCount} tableau(x), ${imgCount} image(s) intégrée(s))`
+            );
           } else {
             throw new Error(`Échec de l'initialisation du contexte de rendu HTML5 canvas.`);
           }
         } else {
           // Standard Option 2 flow
-          let hasSelectableText = wordCount > 8;
-          finalPageText = pageText;
+          const hasSelectableText = wordCount > 8;
 
-          if (!hasSelectableText) {
+          if (hasSelectableText) {
+            const structured = analyzeStructure([extractedPage], {
+              includePageBreaks: false,
+              mode: formatRetention,
+            });
+            pageElements = structured.elements;
+            finalPageText = formatElementsPreview(pageElements);
+
+            const tableCount = pageElements.filter((e) => e.type === 'table').length;
+            const imgCount = pageElements.filter((e) => e.type === 'image').length;
+            if (tableCount > 0 || imgCount > 0) {
+              addLog(`Page ${i}: ${tableCount} tableau(x) et ${imgCount} image(s) structuré(s) pour Word.`);
+            }
+          } else {
             addLog(`⚠️ Page ${i} identifiée comme numérisée / scannée. Activation du moteur OCR Tesseract.js...`);
             setConversionStatus('ocr');
             ocrApplied = true;
 
-            const viewport = page.getViewport({ scale: 1.5 });
+            const OCR_SCALE = 1.5;
+            const viewport = page.getViewport({ scale: OCR_SCALE });
             const canvas = document.createElement('canvas');
             const context = canvas.getContext('2d');
             canvas.height = viewport.height;
@@ -792,69 +839,133 @@ export default function App() {
               const joinedLangs = selectedLangs.join('+');
               addLog(`Page ${i}: Initialisation du worker Tesseract.js lang=${joinedLangs}...`);
               const worker = await createWorker(joinedLangs);
-              
+
               addLog(`Page ${i}: Traitement OCR en cours...`);
-              const ret = await worker.recognize(imageUrl);
-              finalPageText = ret.data.text;
-              addLog(`Page ${i}: OCR complété avec succès ! (${finalPageText.substring(0, 70)}...)`);
+              const ret = await worker.recognize(imageUrl, {}, { text: true, blocks: true });
               await worker.terminate();
+
+              // Convert Tesseract word bounding boxes into spatial RawTextItems so tables & layout are preserved
+              const ocrItems: RawTextItem[] = [];
+              const ocrImages: ExtractedImage[] = [];
+              const pageArea = Math.max(1, canvas.width * canvas.height);
+
+              if (Array.isArray(ret.data.blocks)) {
+                let blockImgCounter = 0;
+                for (const block of ret.data.blocks) {
+                  const bType = (block.blocktype || '').toUpperCase();
+                  if (bType.includes('IMAGE') && block.bbox && formatRetention !== 'text') {
+                    const bw = block.bbox.x1 - block.bbox.x0;
+                    const bh = block.bbox.y1 - block.bbox.y0;
+                    const areaRatio = (bw * bh) / pageArea;
+                    if (bw >= 30 && bh >= 30 && areaRatio < 0.85) {
+                      const ymin = Math.round((block.bbox.y0 / canvas.height) * 1000);
+                      const xmin = Math.round((block.bbox.x0 / canvas.width) * 1000);
+                      const ymax = Math.round((block.bbox.y1 / canvas.height) * 1000);
+                      const xmax = Math.round((block.bbox.x1 / canvas.width) * 1000);
+                      const cropped = cropCanvasRegionToPng(canvas, ymin, xmin, ymax, xmax);
+                      if (cropped) {
+                        ocrImages.push({
+                          id: `ocr_p${i}_img_${++blockImgCounter}`,
+                          name: `Illustration page ${i}`,
+                          mimeType: 'image/png',
+                          data: cropped.data,
+                          naturalWidth: cropped.width,
+                          naturalHeight: cropped.height,
+                          width: Math.round(bw / OCR_SCALE),
+                          height: Math.round(bh / OCR_SCALE),
+                          x: block.bbox.x0 / OCR_SCALE,
+                          y: extractedPage.height - block.bbox.y0 / OCR_SCALE,
+                        });
+                      }
+                    }
+                    continue;
+                  }
+
+                  for (const para of block.paragraphs || []) {
+                    for (const line of para.lines || []) {
+                      for (const word of line.words || []) {
+                        const txt = (word.text || '').trim();
+                        if (!txt || !word.bbox) continue;
+                        const wPt = (word.bbox.x1 - word.bbox.x0) / OCR_SCALE;
+                        const hPt = (word.bbox.y1 - word.bbox.y0) / OCR_SCALE;
+                        ocrItems.push({
+                          str: txt,
+                          x: word.bbox.x0 / OCR_SCALE,
+                          y: extractedPage.height - word.bbox.y1 / OCR_SCALE,
+                          width: Math.max(1, wPt),
+                          height: Math.max(1, hPt),
+                          fontName: word.font_name || 'OCR',
+                          fontSize: Math.max(8, Math.round(hPt)),
+                        });
+                      }
+                    }
+                  }
+                }
+              }
+
+              // If OCR extracted zero words and PDF had embedded non-text images, preserve them!
+              if (ocrItems.length === 0 && (extractedPage.images?.length || 0) > 0 && formatRetention !== 'text') {
+                ocrImages.push(...(extractedPage.images || []));
+              }
+
+              if (ocrItems.length > 0 || ocrImages.length > 0) {
+                const structuredOcr = analyzeStructure(
+                  [
+                    {
+                      pageNumber: i,
+                      width: extractedPage.width,
+                      height: extractedPage.height,
+                      items: ocrItems,
+                      images: ocrImages,
+                    },
+                  ],
+                  { includePageBreaks: false, mode: formatRetention }
+                );
+                pageElements = structuredOcr.elements;
+                finalPageText = formatElementsPreview(pageElements);
+              } else {
+                finalPageText = cleanSeparators(ret.data.text);
+                pageElements = finalPageText
+                  .split('\n')
+                  .map((l) => l.trim())
+                  .filter(Boolean)
+                  .map((l) => ({ type: 'paragraph' as const, text: fixArabicAndRtlLine(l) }));
+              }
+
+              addLog(`Page ${i}: OCR complété avec succès ! (${finalPageText.substring(0, 70)}...)`);
             } else {
               addLog(`❌ Impossible de créer le contexte 2D pour le rendu. Repli sur le texte brut.`);
             }
           }
         }
 
+        if (i > 1 && pageElements.length > 0) {
+          allDocElements.push({ type: 'page-break' });
+        }
+        allDocElements.push(...pageElements);
+
         parsedPages.push({
           pageNumber: i,
           text: finalPageText,
-          hasSelectableText: !useAI && (wordCount > 8),
-          ocrApplied
+          hasSelectableText: !useAI && wordCount > 8,
+          ocrApplied,
         });
 
         setProgressPercent(25 + Math.round((i / numPages) * 50));
       }
 
-      // Generate the Microsoft Word Document using docx
+      // Generate the Microsoft Word Document using shared docx builder (with real tables & images)
       setConversionStatus('formatting');
       addLog("Génération du document Word (.docx)...");
       addLog("Retenue de la mise en page: " + (useAI ? "Analyse spatiale visuelle par IA" : formatRetention));
 
-      const docParagraphs: Paragraph[] = [];
-
-      // Assemble standard formatted paragraphs from pages
-      parsedPages.forEach((p, idx) => {
-        if (idx > 0) {
-          docParagraphs.push(
-            new Paragraph({
-              children: [new PageBreak()]
-            })
-          );
-        }
-
-        const lines = p.text.split('\n');
-        lines.forEach(line => {
-          if (line.trim().length > 0) {
-            docParagraphs.push(
-              new Paragraph({
-                children: [
-                  new TextRun({
-                    text: line,
-                    font: "Arial",
-                    size: 24, // 12pt
-                  })
-                ]
-              })
-            );
-          }
-        });
-      });
-
-      // Build document structure
-      const doc = new Document({
-        sections: [{
-          properties: {},
-          children: docParagraphs
-        }]
+      const doc = buildDocxDocument({
+        elements: allDocElements,
+        metadata: {
+          title: selectedFile.name.replace(/\.pdf$/i, ''),
+          author: "PDF Converter SaaS",
+          createdAt: new Date().toISOString(),
+        },
       });
 
       addLog("Compilation et compression du cluster de données XML Word...");
@@ -935,520 +1046,80 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#E4E3E0] dark:bg-[#121211] text-[#141414] dark:text-[#F4F4F3] flex flex-col border-4 md:border-[12px] border-[#141414] dark:border-[#F4F4F3] font-sans selection:bg-[#141414] dark:selection:bg-white selection:text-[#E4E3E0] dark:selection:text-black transition-colors duration-250" id="main_wrapper">
-      {/* Upper Status strip & Title */}
-      <header className="border-b-2 border-[#141414] dark:border-[#F4F4F3] bg-white dark:bg-[#1A1A19] min-h-[5rem] py-4 sm:py-0 flex flex-col sm:flex-row items-center px-4 md:px-6 justify-between gap-4 shrink-0" id="main_header">
-        <div className="flex items-center gap-4">
-          <div className="w-10 h-10 bg-[#141414] dark:bg-[#F4F4F3] flex items-center justify-center">
-            <span className="text-[#E4E3E0] dark:text-[#141414] font-black text-xl font-display">P</span>
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-lg md:text-xl font-black tracking-tighter uppercase leading-none text-[#141414] dark:text-[#F4F4F3]">PDF SaaS Converter</h1>
-              <span className="text-[8px] font-mono font-bold px-1 py-0.5 bg-neutral-900 text-white dark:bg-white dark:text-neutral-950 uppercase tracking-widest animate-pulse">PROD</span>
-            </div>
-            <p className="text-[9px] font-mono opacity-60 uppercase tracking-[0.1em] mt-0.5">Sovereign Layout Reconstruction</p>
-          </div>
-        </div>
-
-        {/* Navbar Routing & Quick Switches */}
-        <div className="flex flex-wrap items-center justify-center gap-4">
-          {/* Main Router Nav Tab group */}
-          <nav className="hidden lg:flex items-center border-l-2 border-[#141414] dark:border-[#F4F4F3] pl-4 gap-1.5 font-mono text-xs uppercase font-bold">
-            <button 
-              id="route_home"
-              onClick={() => setCurrentRoute('home')}
-              className={`px-3 py-1.5 cursor-pointer hover:underline transition-all ${currentRoute === 'home' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-[#141414]' : 'text-neutral-600 dark:text-neutral-300'}`}
-            >
-              {t.navbar.landing}
-            </button>
-            <button 
-              id="route_convert"
-              onClick={() => { setCurrentRoute('convert'); trackEvent('upload_started'); }}
-              className={`px-3 py-1.5 cursor-pointer hover:underline transition-all ${currentRoute === 'convert' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-[#141414]' : 'text-neutral-600 dark:text-neutral-300'}`}
-            >
-              {t.navbar.converter}
-            </button>
-            <button 
-              id="route_pricing"
-              onClick={() => setCurrentRoute('pricing')}
-              className={`px-3 py-1.5 cursor-pointer hover:underline transition-all ${currentRoute === 'pricing' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-[#141414]' : 'text-neutral-600 dark:text-neutral-300'}`}
-            >
-              {t.navbar.pricing}
-            </button>
-            <button 
-              id="route_about"
-              onClick={() => setCurrentRoute('about')}
-              className={`px-3 py-1.5 cursor-pointer hover:underline transition-all ${currentRoute === 'about' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-[#141414]' : 'text-neutral-600 dark:text-neutral-300'}`}
-            >
-              {t.navbar.about}
-            </button>
-          </nav>
-
-          {/* i18n Selector Dropdown */}
-          <div className="flex items-center gap-1 border-2 border-[#141414] dark:border-[#F4F4F3] bg-white dark:bg-[#1A1A19] overflow-hidden p-0.5" id="i18n_selector">
-            <button 
-              id="lang_fr" 
-              onClick={() => setLanguage('fr')} 
-              className={`px-1.5 py-0.5 text-[10px] font-mono font-black ${language === 'fr' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-black' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
-            >
-              FR
-            </button>
-            <button 
-              id="lang_en" 
-              onClick={() => setLanguage('en')} 
-              className={`px-1.5 py-0.5 text-[10px] font-mono font-black ${language === 'en' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-black' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
-            >
-              EN
-            </button>
-            <button 
-              id="lang_es" 
-              onClick={() => setLanguage('es')} 
-              className={`px-1.5 py-0.5 text-[10px] font-mono font-black ${language === 'es' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-black' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
-            >
-              ES
-            </button>
-            <button 
-              id="lang_de" 
-              onClick={() => setLanguage('de')} 
-              className={`px-1.5 py-0.5 text-[10px] font-mono font-black ${language === 'de' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-black' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
-            >
-              DE
-            </button>
-          </div>
-
-          {/* Dark Mode Switcher */}
-          <button 
-            id="theme_toggle"
-            onClick={toggleTheme}
-            className="w-10 h-10 border-2 border-[#141414] dark:border-[#F4F4F3] bg-white dark:bg-[#1A1A19] flex items-center justify-center hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-            title="Toggle theme mode"
-          >
-            {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-neutral-800 dark:text-neutral-200" />}
-          </button>
-        </div>
-      </header>
-
-      {/* Mobile navigation rail */}
-      <div className="lg:hidden bg-white dark:bg-[#1A1A19] border-b-2 border-[#141414] dark:border-[#F4F4F3] p-2 overflow-x-auto flex gap-2 font-mono text-[11px] uppercase font-bold shrink-0">
-        <button onClick={() => setCurrentRoute('home')} className={`px-3 py-1 cursor-pointer whitespace-nowrap ${currentRoute === 'home' ? 'bg-[#141414] text-white dark:bg-white dark:text-black' : 'text-neutral-600 dark:text-neutral-300'}`}>{t.navbar.landing}</button>
-        <button onClick={() => { setCurrentRoute('convert'); trackEvent('upload_started'); }} className={`px-3 py-1 cursor-pointer whitespace-nowrap ${currentRoute === 'convert' ? 'bg-[#141414] text-white dark:bg-white dark:text-black' : 'text-neutral-600 dark:text-neutral-300'}`}>{t.navbar.converter}</button>
-        <button onClick={() => setCurrentRoute('pricing')} className={`px-3 py-1 cursor-pointer whitespace-nowrap ${currentRoute === 'pricing' ? 'bg-[#141414] text-white dark:bg-white dark:text-black' : 'text-neutral-600 dark:text-neutral-300'}`}>{t.navbar.pricing}</button>
-        <button onClick={() => setCurrentRoute('about')} className={`px-3 py-1 cursor-pointer whitespace-nowrap ${currentRoute === 'about' ? 'bg-[#141414] text-white dark:bg-white dark:text-black' : 'text-neutral-600 dark:text-neutral-300'}`}>{t.navbar.about}</button>
-      </div>
-
+    <div className="min-h-screen bg-white dark:bg-[#1A1A19] text-[#141414] dark:text-[#F4F4F3] flex flex-col font-sans selection:bg-[#141414] dark:selection:bg-white selection:text-[#E4E3E0] dark:selection:text-black transition-colors duration-250" id="main_wrapper">
       {/* Main Container */}
-      <main className="max-w-7xl mx-auto w-full px-4 py-8 md:px-8 flex-1 flex flex-col">
+      <main className="w-full min-h-screen flex-1 flex flex-col p-0 m-0" id="main_container">
         
         <AnimatePresence mode="wait">
           
-          {/* HOME / LANDING VIEW */}
-          {currentRoute === 'home' && (
-            <motion.div 
-              key="route_home_view"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="space-y-12"
-            >
-              {/* Hero block */}
-              <div className="bg-white dark:bg-[#1A1A19] border-4 border-[#141414] dark:border-[#F4F4F3] p-6 sm:p-8 md:p-12 relative shadow-[8px_8px_0px_0px_rgba(20,20,20,1)] dark:shadow-[8px_8px_0px_0px_rgba(244,244,243,1)]">
-                {/* ISR revalidate indicator annotation */}
-                <div className="sm:absolute static top-4 right-4 mb-4 sm:mb-0 bg-amber-400 text-neutral-900 border-2 border-neutral-900 font-mono text-[9px] font-bold uppercase py-1 px-3 inline-flex items-center gap-1.5 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)]">
-                  <span className="w-1.5 h-1.5 bg-emerald-600 rounded-full animate-ping"></span>
-                  ISR Revalidate: 3600s
-                </div>
-
-                <div className="max-w-3xl space-y-6">
-                  <h2 className="text-2xl sm:text-3xl md:text-5xl font-black font-display tracking-tight text-neutral-950 dark:text-white uppercase leading-none">
-                    {t.landing.heroTitle}
-                  </h2>
-                  <p className="text-xs sm:text-sm md:text-base text-neutral-600 dark:text-neutral-300 font-medium leading-relaxed font-mono">
-                    {t.landing.heroSubtitle}
-                  </p>
-                  <div className="flex flex-wrap gap-4 pt-2">
-                    <button 
-                      onClick={() => { setCurrentRoute('convert'); trackEvent('upload_started'); }}
-                      className="cursor-pointer bg-[#141414] dark:bg-[#F4F4F4] text-white dark:text-black font-display font-black text-xs uppercase tracking-wider py-4 px-8 border-2 border-transparent hover:bg-neutral-800 dark:hover:bg-neutral-200 hover:shadow-[4px_4px_0px_0px_rgba(20,20,20,0.55)] transition-all flex items-center justify-center gap-2 w-full sm:w-auto"
-                    >
-                      <span>{t.landing.startConverting}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                    <button 
-                      onClick={() => setCurrentRoute('pricing')}
-                      className="cursor-pointer bg-white dark:bg-transparent text-neutral-900 dark:text-white border-2 border-neutral-900 dark:border-white font-display font-black text-xs uppercase tracking-wider py-4 px-8 hover:bg-[#EBEBE8] dark:hover:bg-neutral-800 transition-colors w-full sm:w-auto"
-                    >
-                      {t.landing.viewPricing}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Home Page Special Launch Offer Section */}
-              <div className="bg-[#141414] text-white dark:bg-neutral-950 border-4 border-[#141414] dark:border-[#F4F4F3] p-6 sm:p-8 shadow-[6px_6px_0px_0px_rgba(251,191,36,1)] hover:scale-[1.01] transition-all relative overflow-hidden text-left" id="home_launch_offer_card">
-                <div className="absolute top-3 right-3 bg-amber-400 text-neutral-950 font-black font-mono text-[9px] uppercase py-0.5 px-2.5 tracking-wider animate-pulse border border-neutral-950">
-                  {language === 'fr' ? '🌟 ACCÈS GRATUIT PROVISOIRE' : language === 'es' ? '🌟 ACCESO GRATUITO PROVISIONAL' : language === 'de' ? '🌟 TEMPORÄRER KOSTENLOSER ZUGANG' : '🌟 TEMPORARY FREE ACCESS'}
-                </div>
-                
-                <div className="space-y-4 max-w-4xl">
-                  <div className="space-y-1">
-                    <span className="font-mono text-[10px] font-black p-0.5 px-2 bg-amber-400 text-neutral-950 uppercase tracking-widest inline-block border border-neutral-950">
-                      {language === 'fr' ? '🔥 CAMPAGNE DE LANCEMENT SAAS' : language === 'es' ? '🔥 CAMPAÑA DE LANZAMIENTO SAAS' : language === 'de' ? '🔥 SAAS-LAUNCH-KAMPAGNE' : '🔥 SAAS LAUNCH CAMPAIGN'}
-                    </span>
-                    <h3 className="text-xl sm:text-2xl md:text-3xl font-black text-white uppercase font-display tracking-tight pt-1">
-                      {language === 'fr' ? 'Actuellement Gratuit, Prochainement Payant !' : language === 'es' ? '¡Actuellement Gratis, Próximamente de Pago!' : 'Currently Free, Soon Paid!'}
-                    </h3>
-                    <p className="text-xs sm:text-sm text-amber-300 font-mono font-bold leading-normal uppercase">
-                      {language === 'fr' ? "Profitez de toutes les fonctionnalités premium dès aujourd'hui sans frais" : language === 'es' ? '¡Disfrute de todas las funciones premium hoy mismo sin costo!' : language === 'de' ? 'Nutzen Sie alle Premium-Funktionen heute völlig kostenlos' : 'Enjoy all premium features today for free with zero charges'}
-                    </p>
-                  </div>
-                  
-                  <p className="text-[11px] sm:text-xs text-neutral-300 font-mono leading-relaxed normal-case max-w-3xl">
-                    {language === 'fr'
-                      ? "Bénéficiez dès maintenant de notre Solution B (propulsée par l'intelligence artificielle géométrique Gemini Vision) pour reconstituer vos PDF avec un respect parfait de l'alignement, de l'OCR multilingue et de la mise en page originale avant l'introduction des formules d'abonnement."
-                      : language === 'es'
-                      ? "Disfrute ahora de nuestra Solución B (impulsada por la inteligencia artificial geométrica Gemini Vision) para reconstruir sus PDF con perfecta alineación."
-                      : language === 'de'
-                      ? "Nutzen Sie jetzt unsere fortschrittliche visuelle Layout-Rekonstruktion (Option 1 Gemini Vision), um zweiseitige PDF-Dokumente und Tabellen mit makellosem Zeilenumbruch wiederherzustellen."
-                      : "Access our advanced AI-driven spatial parser (Option 1 Gemini Vision) now to reconstruct side-by-side pages with flawless paragraph formatting."
-                    }
-                  </p>
-
-                  <div className="flex flex-wrap gap-3 pt-2">
-                    <button 
-                      onClick={() => { setCurrentRoute('convert'); trackEvent('home_promo_accepted'); }}
-                      className="cursor-pointer py-2.5 px-5 bg-amber-400 hover:bg-amber-300 text-neutral-950 font-display font-black text-xs uppercase border-2 border-neutral-950 shadow-[3px_3px_0px_0px_#FFF] transition-all flex items-center justify-center gap-1.5"
-                    >
-                      <span>{language === 'fr' ? 'Activer l\'offre de lancement gratuite' : language === 'es' ? 'Activar la oferta de lanzamiento' : 'Kostenloses Einführungsangebot aktivieren'}</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-neutral-950" />
-                    </button>
-                    <button 
-                      onClick={() => setCurrentRoute('pricing')}
-                      className="cursor-pointer py-2.5 px-5 bg-transparent hover:bg-neutral-900 text-neutral-200 hover:text-white font-display font-bold text-xs uppercase border-2 border-neutral-700 hover:border-neutral-500 transition-colors"
-                    >
-                      {language === 'fr' ? 'En savoir plus' : language === 'es' ? 'Saber más' : language === 'de' ? 'Mehr erfahren' : 'Learn more'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Layout schema & telemetry diagram block */}
-              <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]">
-                <h3 className="font-mono font-black text-xs uppercase text-neutral-500 tracking-widest border-b border-dashed border-neutral-200 dark:border-neutral-800 pb-2 mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <span>Architecture de Reconstitution Spatiale</span>
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 animate-pulse">● System telemetry online</span>
-                </h3>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-center text-xs font-mono">
-                  <div className="p-4 bg-neutral-50 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-850 flex flex-col justify-between">
-                    <span className="font-bold text-neutral-900 dark:text-neutral-100">1. PDF INGESTION</span>
-                    <p className="text-[10px] text-neutral-500 mt-2">DPI Canvas render high fidelity</p>
-                    <span className="mt-4 text-[9px] bg-neutral-200 dark:bg-neutral-700 p-0.5 rounded text-neutral-700 dark:text-neutral-300">
-                      Uploads: {analyticsStats?.upload_started || '184'}
-                    </span>
-                  </div>
-                  <div className="p-4 bg-neutral-50 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-850 flex flex-col justify-between">
-                    <span className="font-bold text-neutral-900 dark:text-neutral-100">2. CACHE VALIDATION</span>
-                    <p className="text-[10px] text-neutral-500 mt-2">Check Upstash Redis hash segment</p>
-                    <span className="mt-4 text-[9px] bg-sky-200 dark:bg-sky-900 dark:text-sky-100 text-sky-850 p-0.5 rounded font-black">
-                      REDIS ACCEL
-                    </span>
-                  </div>
-                  <div className="p-4 bg-neutral-50 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-850 flex flex-col justify-between">
-                    <span className="font-bold text-neutral-900 dark:text-neutral-100">3. CORE PROCESSING</span>
-                    <p className="text-[10px] text-neutral-500 mt-2">Option A vs Option 1 (Gemini Vision)</p>
-                    <span className="mt-4 text-[9px] bg-amber-400 text-neutral-900 p-0.5 rounded font-bold uppercase">
-                      DUAL FALLBACK
-                    </span>
-                  </div>
-                  <div className="p-4 bg-neutral-50 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-850 flex flex-col justify-between">
-                    <span className="font-bold text-neutral-900 dark:text-neutral-100">4. XML WRITING</span>
-                    <p className="text-[10px] text-neutral-500 mt-2">Compilation of DOCX paragraphs</p>
-                    <span className="mt-4 text-[9px] bg-emerald-200 dark:bg-emerald-900 dark:text-emerald-100 text-emerald-850 p-0.5 rounded">
-                      Comp: {analyticsStats?.conversion_completed_docx || '168'}
-                    </span>
-                  </div>
-                  <div className="p-4 bg-[#141414] dark:bg-[#F4F4F3] text-[#E4E3E0] dark:text-[#141414] border border-neutral-800 flex flex-col justify-between">
-                    <span className="font-extrabold uppercase text-[10px]">5. EXPORT RATINGS</span>
-                    <p className="text-[9px] text-neutral-400 dark:text-neutral-600 mt-2">Instant feedback score check</p>
-                    <span className="mt-4 text-[9px] bg-amber-400 dark:bg-neutral-800 text-neutral-900 dark:text-amber-450 p-0.5 rounded font-bold-extrabold">
-                      Avg Score: 4.8 / 5 ★
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Multi-feature details */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3] space-y-3">
-                  <span className="text-2xl">📋</span>
-                  <h4 className="font-mono font-black text-xs uppercase tracking-wider text-neutral-900 dark:text-neutral-100">{t.landing.featureTitle1}</h4>
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed font-mono">{t.landing.featureDesc1}</p>
-                </div>
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3] space-y-3">
-                  <span className="text-2xl">✨</span>
-                  <h4 className="font-mono font-black text-xs uppercase tracking-wider text-neutral-900 dark:text-neutral-100">{t.landing.featureTitle2}</h4>
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed font-mono">{t.landing.featureDesc2}</p>
-                </div>
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3] space-y-3">
-                  <span className="text-2xl">🛡️</span>
-                  <h4 className="font-mono font-black text-xs uppercase tracking-wider text-neutral-900 dark:text-neutral-100">{t.landing.featureTitle3}</h4>
-                  <p className="text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed font-mono">{t.landing.featureDesc3}</p>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* PRICING VIEW */}
-          {currentRoute === 'pricing' && (
-            <motion.div 
-              key="route_pricing_view"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="space-y-12"
-            >
-              <div className="bg-white dark:bg-[#1A1A19] border-4 border-[#141414] dark:border-[#F4F4F3] p-8 text-center space-y-3 shadow-[6px_6px_0px_0px_#141414] dark:shadow-[6px_6px_0px_0px_#F4F4F3]">
-                <div className="bg-amber-400 text-neutral-900 border border-neutral-900 font-mono text-[8px] font-black uppercase tracking-widest py-1 px-3 inline-block">
-                  SaaS Static Tier // ISR Mode
-                </div>
-                <h2 className="text-2xl md:text-3xl font-black font-display tracking-tight text-[#141414] dark:text-white uppercase">
-                  {t.pricing.title}
-                </h2>
-                <p className="text-xs md:text-sm text-neutral-500 dark:text-neutral-400 max-w-xl mx-auto font-mono">
-                  {t.pricing.subtitle}
-                </p>
-              </div>
-
-              {/* Special Promotion Launch Offer Card */}
-              <div className="bg-[#141414] text-white dark:bg-neutral-950 border-4 border-[#141414] dark:border-[#F4F4F3] p-8 md:p-12 shadow-[8px_8px_0px_0px_rgba(251,191,36,1)] hover:scale-[1.01] transition-all relative overflow-hidden" id="special_launch_offer_card">
-                <div className="absolute top-4 right-4 bg-amber-400 text-neutral-950 font-black font-mono text-[9px] uppercase py-1 px-4 tracking-widest animate-pulse border-2 border-neutral-950">
-                  {language === 'fr' ? '✨ ACCÈS PREMIUM TOTAL' : language === 'es' ? '✨ ACCESO PREMIUM TOTAL' : language === 'de' ? '✨ VOLLSTÄNDIGER PREMIUM-ZUGRIFF' : '✨ TOTAL PREMIUM ACCESS'}
-                </div>
-                
-                <div className="max-w-4xl space-y-6">
-                  <div className="space-y-2 text-left">
-                    <span className="font-mono text-xs font-black p-1 px-2.5 bg-amber-400 text-neutral-950 uppercase tracking-widest inline-block border border-neutral-950">
-                      {language === 'fr' ? '🔥 OFFRE EXCLUSIVE DE LANCEMENT' : language === 'es' ? '🔥 OFERTA EXCLUSIVA DE LANZAMIENTO' : language === 'de' ? '🔥 EXKLUSIVES EINFÜHRUNGSANGEBOT' : '🔥 EXCLUSIVE LAUNCH OFFER'}
-                    </span>
-                    <h3 className="text-3xl md:text-5xl font-black text-white uppercase font-display tracking-tight leading-none pt-2">
-                      {language === 'fr' ? 'Actuellement Gratuit, Prochainement Payant !' : language === 'es' ? '¡Actuellement Gratis, Próximamente de Pago!' : 'Currently Free, Soon Paid!'}
-                    </h3>
-                    <p className="text-sm md:text-base text-amber-300 font-mono font-bold uppercase">
-                      {language === 'fr' ? "Profitez de toutes les fonctionnalités dès aujourd'hui !" : language === 'es' ? '¡Disfrute de todas las funciones hoy mismo!' : language === 'de' ? 'Nutzen Sie noch heute alle Funktionen kostenlos!' : 'Enjoy all features starting today!'}
-                    </p>
-                  </div>
-
-                  <p className="text-xs md:text-sm text-neutral-305 font-mono leading-relaxed normal-case max-w-3xl text-left">
-                    {language === 'fr' 
-                      ? "Dans le cadre de notre lancement public, nous offrons un accès sans restriction à l'ensemble de nos outils de reconstruction et d'analyse géométrique. Profitez de l'intégralité de nos fonctionnalités de conversion haute-fidélité dès aujourd'hui sans frais d'abonnement ni carte de crédit requise."
-                      : language === 'es'
-                      ? "Como parte de nuestro lanzamiento público, ofrecemos acceso sin restricciones a todas nuestras herramientas de reconstrucción y análisis geométricos. Disfrute de todas nuestras funciones premium hoy mismo."
-                      : language === 'de'
-                      ? "Im Rahmen unserer Veröffentlichung gewähren wir uneingeschränkten Zugriff auf alle unsere Tools zur geometrischen Dokumentenanalyse und Layoutrekonstruktion. Genießen Sie alle Funktionen schon heute kostenlos und ohne Registrierung."
-                      : "As part of our public launch campaign, we are providing unrestricted access to our full suite of geometric reconstruction and spatial parsing tools. Enjoy all premium features starting today for free with zero commitments."
-                    }
-                  </p>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-neutral-800 text-xs font-mono">
-                    <div className="space-y-1">
-                      <h4 className="font-black text-amber-400 flex items-center gap-1.5 text-xs text-left">
-                        <span>✔</span> 
-                        {language === 'fr' ? 'SOLUTION DE POINTE (GEMINI IA)' : language === 'es' ? 'SOLUCIÓN AVANZADA (GEMINI IA)' : language === 'de' ? 'SPITZEN-TECHNOLOGIE (GEMINI KI)' : 'PREMIUM GEMINI AI ENGINE'}
-                      </h4>
-                      <p className="text-neutral-400 text-[11px] leading-relaxed normal-case text-left">
-                        {language === 'fr' ? 'Reconnaissance géométrique et spatiale complète des documents pour conserver le design original.' : language === 'es' ? 'Análisis espacial avanzado de múltiples documentos para mantener el diseño original.' : language === 'de' ? 'Vollständige geometrische und räumliche Dokumentenerkennung, um das ursprüngliche Design zu bewahren.' : 'Advanced spatial scanning logic to preserve double-fiche forms and inline checkboxes.'}
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <h4 className="font-black text-amber-400 flex items-center gap-1.5 text-xs text-left">
-                        <span>✔</span>
-                        {language === 'fr' ? 'RECONSTRUCTION MULTI-COLONNES' : language === 'es' ? 'RECONSTRUCCIÓN MULTICOLUMNA' : language === 'de' ? 'MEHRSPALTIGE REKONSTRUKTION' : 'MULTICOLUMN RECONSTRUCTION'}
-                      </h4>
-                      <p className="text-neutral-400 text-[11px] leading-relaxed normal-case text-left">
-                        {language === 'fr' ? 'Alignement et styles complexes parfaits de vos tableaux financiers et formulaires administratifs.' : language === 'es' ? 'Alineaciones de tablas y cuadernos de firma dobles sin errores de formato.' : language === 'de' ? 'Perfekte Ausrichtung komplexer Finanztabellen und zweiseitiger bürokratischer Formularblöcke.' : 'Clean writing structure for complex business ledgers and signature blocks.'}
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <h4 className="font-black text-amber-400 flex items-center gap-1.5 text-xs text-left">
-                        <span>✔</span>
-                        {language === 'fr' ? 'CONVERSION OCR COMPLÈTE' : language === 'es' ? 'CONVERSIÓN OCR COMPLETA' : language === 'de' ? 'VOLLSTÄNDIGE OCR-INTEGRITÄT' : 'FULL OCR INTEGRITY'}
-                      </h4>
-                      <p className="text-neutral-400 text-[11px] leading-relaxed normal-case text-left">
-                        {language === 'fr' ? 'Numérisation et extraction immédiate de texte multilingue de vos documents PDF physiques.' : language === 'es' ? 'Reconocimiento y digitalización de texto inmediato en varios idiomas.' : language === 'de' ? 'Sofortige Erkennung und Scannen von physischem Text, unterstützt durch mehrsprachige OCR.' : 'Immediate text scanning and digitizing supporting multi-language settings.'}
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <h4 className="font-black text-amber-400 flex items-center gap-1.5 text-xs text-left">
-                        <span>✔</span>
-                        {language === 'fr' ? 'ZERO ENGAGEMENT / ZERO CARTE' : language === 'es' ? 'SIN TARJETAS / SIN REGISTRO' : language === 'de' ? 'KEINE BINDUNG / KEINE KREDITKARTE' : 'ZERO CARDS / ZERO COMMITMENTS'}
-                      </h4>
-                      <p className="text-neutral-400 text-[11px] leading-relaxed normal-case text-left">
-                        {language === 'fr' ? 'Tout le monde bénéficie d\'une puissance industrielle de conversion sans friction durant le pilote.' : language === 'es' ? 'Cuentas libres para todos los usuarios sin bloqueos de cuotas ni licencias.' : language === 'de' ? 'Verarbeiten Sie beliebig viele Scans während der Pilotphase ohne jegliche Kosten oder Abos.' : 'Industrial-grade conversion pipeline open to all users without speed throttles.'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="pt-6 text-left">
-                    <button 
-                      onClick={() => { setCurrentRoute('convert'); trackEvent('promo_offer_accepted'); }}
-                      className="cursor-pointer py-4 px-8 w-full md:w-auto bg-amber-400 hover:bg-amber-300 text-neutral-950 font-display font-black text-xs uppercase border-2 border-neutral-950 shadow-[4px_4px_0px_0px_#FFF] transition-all inline-flex items-center justify-center gap-2"
-                    >
-                      <span>
-                        {language === 'fr' ? "Profiter de toutes les fonctionnalités dès aujourd'hui" : language === 'es' ? 'Disfrutar de todas las funciones hoy mismo' : language === 'de' ? 'Jetzt alle Funktionen nutzen' : 'Benefit from all features starting today'}
-                      </span>
-                      <ArrowRight className="w-4 h-4 text-neutral-950" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Comparison Matrix table */}
-              <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]">
-                <h3 className="font-mono font-black text-xs uppercase text-neutral-900 dark:text-white mb-4 border-b pb-2">{t.pricing.comparisonTitle}</h3>
-                
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs font-mono text-left border-collapse min-w-[550px] sm:min-w-0">
-                    <thead>
-                      <tr className="border-b-2 border-neutral-900 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-900 font-extrabold text-[#141414] dark:text-white">
-                        <th className="p-3 font-extrabold">{t.pricing.featureColumn}</th>
-                        <th className="p-3 font-extrabold text-center">{t.pricing.stdColumn}</th>
-                        <th className="p-3 font-extrabold text-center text-amber-500">{t.pricing.aiColumn}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800 text-neutral-800 dark:text-neutral-350">
-                      <tr>
-                        <td className="p-3 font-bold text-neutral-900 dark:text-white">Retain Double-Fiche Page Geometries</td>
-                        <td className="p-3 text-center text-red-500">❌ (Broken Alignment)</td>
-                        <td className="p-3 text-center text-emerald-500 font-bold">✔ Perfect layout reconstruction</td>
-                      </tr>
-                      <tr>
-                        <td className="p-3 font-bold text-neutral-900 dark:text-white">Checkable form boxes & blank lines</td>
-                        <td className="p-3 text-center text-yellow-600">⚠ Unstable unicode boxes</td>
-                        <td className="p-3 text-center text-emerald-500 font-bold">✔ Full vector checkbox mapping</td>
-                      </tr>
-                      <tr>
-                        <td className="p-3 font-bold text-neutral-900 dark:text-white">Processing engine speeds</td>
-                        <td className="p-3 text-center text-neutral-600">Local Browser Tesseract (0.6s)</td>
-                        <td className="p-3 text-center text-amber-500 font-bold">Multi-modal Cloud Reasoning (1.8s)</td>
-                      </tr>
-                      <tr>
-                        <td className="p-3 font-bold text-neutral-900 dark:text-white">Server-side security auditing</td>
-                        <td className="p-3 text-center text-emerald-500">✔ Full Sentry capture</td>
-                        <td className="p-3 text-center text-emerald-500 font-bold">✔ Full Sentry capture</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-            </motion.div>
-          )}
-
-          {/* ABOUT VIEW */}
-          {currentRoute === 'about' && (
-            <motion.div 
-              key="route_about_view"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="space-y-8 max-w-4xl mx-auto"
-            >
-              <div className="bg-white dark:bg-[#1A1A19] border-4 border-[#141414] dark:border-[#F4F4F3] p-8 shadow-[6px_6px_0px_0px_#141414] dark:shadow-[6px_6px_0px_0px_#F4F4F3] text-center space-y-3">
-                <div className="bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-black font-mono text-[8px] font-black uppercase py-1 px-3 inline-block">
-                  SaaS Legal & Stack // ISR Mode
-                </div>
-                <h2 className="text-2xl md:text-3xl font-black font-display tracking-tight text-[#141414] dark:text-white uppercase">
-                  {t.about.title}
-                </h2>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 font-mono">
-                  {t.about.subtitle}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-xs font-mono">
-                {/* Mission */}
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3] space-y-3">
-                  <h3 className="font-bold text-neutral-900 dark:text-white uppercase text-xs border-b pb-1">
-                    🎯 {t.about.missionTitle}
-                  </h3>
-                  <p className="text-neutral-600 dark:text-neutral-400 leading-normal">
-                    {t.about.missionText}
-                  </p>
-                </div>
-
-                {/* Tech stacks */}
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3] space-y-3">
-                  <h3 className="font-bold text-neutral-900 dark:text-white uppercase text-xs border-b pb-1">
-                    💾 {t.about.techTitle}
-                  </h3>
-                  <p className="text-neutral-600 dark:text-neutral-400 leading-normal">
-                    {t.about.techText}
-                  </p>
-                </div>
-              </div>
-
-              {/* Security segment */}
-              <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3] space-y-3">
-                <h3 className="font-mono font-black text-[#141414] dark:text-white uppercase text-xs">{t.about.privacyTitle}</h3>
-                <p className="text-xs font-mono text-neutral-500 dark:text-neutral-400 leading-relaxed">
-                  {t.about.privacyText}
-                </p>
-              </div>
-
-            </motion.div>
-          )}
-
-          {/* CONVERT VIEW - MAIN WORKSPACE (Includes old tabs group inside sub-navigation seamlessly!) */}
+          {/* CONVERT VIEW - MAIN WORKSPACE */}
           {currentRoute === 'convert' && (
             <motion.div 
               key="route_convert_view"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              className="w-full flex flex-col gap-6"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="w-full flex-1 flex flex-col"
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 border-2 border-[#141414] dark:border-[#F4F4F3] mb-8 bg-white dark:bg-[#1A1A19] overflow-hidden shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]" id="nav_tabs">
-                <button 
-                  id="tab_converter"
-                  onClick={() => setActiveTab('converter')}
-                  className={`px-5 py-3.5 text-xs font-mono uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-2 border-b sm:border-b-0 sm:border-r border-[#141414] dark:border-[#F4F4F3] cursor-pointer ${
-                    activeTab === 'converter' 
-                      ? 'bg-[#141414] text-[#E4E3E0] dark:bg-[#F4F4F3] dark:text-[#141414]' 
-                      : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 bg-white dark:bg-[#1A1A19]'
-                  }`}
-                >
-                  <Cpu className="w-4 h-4" />
-                  1. Convertisseur & OCR
-                </button>
-
-                <button 
-                  id="tab_compress"
-                  onClick={() => setActiveTab('compress')}
-                  className={`px-5 py-3.5 text-xs font-mono uppercase tracking-wider font-bold transition-all flex items-center justify-center gap-2 border-[#141414] dark:border-[#F4F4F3] cursor-pointer ${
-                    activeTab === 'compress' 
-                      ? 'bg-[#141414] text-[#E4E3E0] dark:bg-[#F4F4F3] dark:text-[#141414]' 
-                      : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 bg-white dark:bg-[#1A1A19]'
-                  }`}
-                >
-                  <Minimize2 className="w-4 h-4" />
-                  2. Compression PDF
-                </button>
-              </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          
-          {/* RIGHT MAIN PANEL - Interactive execution workspace */}
-          <div className="lg:col-span-8">
-            
-            {/* TAB 1: CONVERTER WORKSPACE */}
-            {activeTab === 'converter' && (
-              <div className="space-y-6" id="tab_contents_converter">
+              <div className="w-full flex-1 flex flex-col">
+                {/* RIGHT MAIN PANEL - Interactive execution workspace */}
+                <div className="w-full flex-1 flex flex-col">
+                  {/* TAB 1: CONVERTER WORKSPACE */}
+                  {activeTab === 'converter' && (
+                    <div className="w-full flex-1 flex flex-col p-6 md:p-10 space-y-6" id="tab_contents_converter">
                 
                 {/* Advanced Drag and Drop box */}
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3] p-6 transition-all">
-                  <h2 className="text-base font-mono font-black uppercase tracking-tight text-neutral-950 dark:text-neutral-50 mb-1">Moteur de Conversion PDF vers Word & OCR</h2>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4">Téléversez un vrai PDF pour tester l'analyse et l'OCR intelligente, ou simulez instantanément pour inspecter la rapidité du moteur.</p>
+                <div className="bg-white dark:bg-[#1A1A19] rounded-none transition-all flex-1 flex flex-col">
+                  
+                  {/* Card Header with embedded Language Selector and Theme Toggle */}
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-4 border-b-2 border-dashed border-neutral-200 dark:border-neutral-800 pb-4">
+                    <div>
+                      <h2 className="text-base font-mono font-black uppercase tracking-tight text-neutral-950 dark:text-neutral-50">{t.converter.title}</h2>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">{t.converter.subtitle}</p>
+                    </div>
+                    
+                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                      <div className="flex items-center gap-1 border-2 border-[#141414] dark:border-[#F4F4F3] bg-white dark:bg-[#1A1A19] overflow-hidden p-0.5" id="i18n_selector">
+                        <button 
+                          id="lang_fr" 
+                          onClick={() => setLanguage('fr')} 
+                          className={`px-2 py-1 text-[10px] font-mono font-black cursor-pointer ${language === 'fr' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-black' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
+                        >
+                          FR
+                        </button>
+                        <button 
+                          id="lang_en" 
+                          onClick={() => setLanguage('en')} 
+                          className={`px-2 py-1 text-[10px] font-mono font-black cursor-pointer ${language === 'en' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-black' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
+                        >
+                          EN
+                        </button>
+                        <button 
+                          id="lang_es" 
+                          onClick={() => setLanguage('es')} 
+                          className={`px-2 py-1 text-[10px] font-mono font-black cursor-pointer ${language === 'es' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-black' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
+                        >
+                          ES
+                        </button>
+                        <button 
+                          id="lang_de" 
+                          onClick={() => setLanguage('de')} 
+                          className={`px-2 py-1 text-[10px] font-mono font-black cursor-pointer ${language === 'de' ? 'bg-[#141414] text-white dark:bg-[#F4F4F3] dark:text-black' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
+                        >
+                          DE
+                        </button>
+                      </div>
+
+                      <button 
+                        id="theme_toggle"
+                        onClick={toggleTheme}
+                        className="w-8 h-8 border-2 border-[#141414] dark:border-[#F4F4F3] bg-white dark:bg-[#1A1A19] flex items-center justify-center hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                        title="Toggle theme mode"
+                      >
+                        {darkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5 text-neutral-800 dark:text-neutral-200" />}
+                      </button>
+                    </div>
+                  </div>
 
                   <div 
                     id="drop_zone"
@@ -1479,12 +1150,17 @@ export default function App() {
                     {selectedFile ? (
                       <div>
                         <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-100">{selectedFile.name}</p>
-                        <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1 font-mono uppercase font-bold">Fichier sélectionné avec succès ({(selectedFile.size / 1024).toFixed(1)} KB)</p>
+                        <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1 font-mono uppercase font-bold">
+                          {language === 'fr' ? 'Fichier sélectionné avec succès' : 
+                           language === 'en' ? 'File successfully selected' : 
+                           language === 'es' ? 'Archivo seleccionado con éxito' : 
+                           'Datei erfolgreich ausgewählt'} ({(selectedFile.size / 1024).toFixed(1)} KB)
+                        </p>
                       </div>
                     ) : (
                       <div>
-                        <p className="text-sm font-bold text-neutral-900 dark:text-neutral-100 uppercase tracking-tight">Glissez-déposez votre fichier .pdf ici, ou <span className="underline decoration-2">parcourez l'ordinateur</span></p>
-                        <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">Limite conseillée de 15 mégas pour un traitement ultra fluide</p>
+                        <p className="text-sm font-bold text-neutral-900 dark:text-neutral-100 uppercase tracking-tight">{t.converter.dropzoneTitle}</p>
+                        <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">{t.converter.dropzoneSubtitle}</p>
                       </div>
                     )}
                   </div>
@@ -1515,7 +1191,7 @@ export default function App() {
                   {/* Choix de la Méthode / Solution de Traitement */}
                   <div className="mt-6 border-b-2 border-dashed border-neutral-200 dark:border-neutral-700 pb-6">
                     <h3 className="text-xs font-mono font-black uppercase text-neutral-900 dark:text-neutral-100 mb-3 tracking-wider flex items-center gap-1.5">
-                      <span>Choix de la Solution de Traitement</span>
+                      <span>{t.converter.methodTitle}</span>
                     </h3>
                     
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1539,20 +1215,20 @@ export default function App() {
                               className="accent-neutral-900 dark:accent-white scale-110 pointer-events-none" 
                             />
                             <span className="font-mono text-xs font-black uppercase tracking-tight text-neutral-900 dark:text-white flex items-center gap-1">
-                              📄 Option 2 — Sans IA
+                              📄 {t.converter.option2Title}
                             </span>
                           </div>
                           <p className="text-[11px] text-neutral-600 dark:text-neutral-300 font-medium leading-relaxed">
-                            Méthode de traitement standard et offline déjà en place. Analyse directe du texte et OCR rapide.
+                            {t.converter.option2Desc}
                           </p>
                         </div>
                         <div className="mt-4 pt-3 border-t border-neutral-100 dark:border-neutral-750 flex items-center justify-between">
-                          <span className="text-[10px] font-mono text-neutral-500 dark:text-neutral-400 uppercase font-medium">Toujours gratuite et sans limite</span>
+                          <span className="text-[10px] font-mono text-neutral-500 dark:text-neutral-400 uppercase font-medium">{t.converter.option2Footer}</span>
                           <span className="text-[10px] bg-neutral-100 dark:bg-neutral-700 text-neutral-800 dark:text-neutral-200 px-1.5 py-0.5 font-mono font-bold uppercase">Standard</span>
                         </div>
                       </button>
 
-                      {/* Option 1: Avec IA (Solution B) */}
+                      {/* Option 1: Avec IA */}
                       <button
                         type="button"
                         id="option_avec_ia"
@@ -1567,7 +1243,7 @@ export default function App() {
                         <div className={`absolute -top-2.5 right-3 px-2 py-0.5 text-[8px] sm:text-[9px] font-bold uppercase tracking-tight shadow-sm max-w-[90%] sm:max-w-none truncate ${
                           useAI ? 'bg-amber-400 text-neutral-900' : 'bg-[#141414] dark:bg-neutral-700 text-[#E4E3E0]'
                         }`}>
-                          ✨ Essai Gratuit — Bientôt Payant
+                          {t.converter.option1Badge}
                         </div>
 
                         <div className="mt-1">
@@ -1581,17 +1257,17 @@ export default function App() {
                             <span className={`font-mono text-xs font-black uppercase tracking-tight flex items-center gap-1 ${
                               useAI ? 'text-amber-400' : 'text-[#141414] dark:text-white'
                             }`}>
-                              🤖 Option 1 — Avec IA (Solution B)
+                              🤖 {t.converter.option1Title}
                             </span>
                           </div>
                           <p className={`text-[11px] leading-relaxed font-medium ${useAI ? 'text-neutral-300' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                            Analyse visuelle intelligente par Gemini Vision. Reconstruit fidèlement la mise en page, reconnaît le motif de formulaire double (les deux fiches sœurs) et restitue parfaitement la géographie d'origine.
+                            {t.converter.option1Desc}
                           </p>
                         </div>
 
                         <div className="mt-4 pt-3 border-t border-neutral-700/30">
                           <p className={`text-[10px] font-medium leading-relaxed ${useAI ? 'text-amber-400/90' : 'text-neutral-500 dark:text-neutral-400'}`}>
-                            Cette fonctionnalité IA est actuellement gratuite. Elle deviendra payante prochainement.
+                            {t.converter.option1TrialNote}
                           </p>
                         </div>
                       </button>
@@ -1603,18 +1279,23 @@ export default function App() {
                     {useAI && (
                       <div className="absolute inset-0 bg-white/75 backdrop-blur-[1px] z-10 flex flex-col items-center justify-center text-center p-4 border-2 border-dashed border-neutral-300">
                         <span className="text-xs font-mono font-black text-neutral-900 uppercase bg-amber-400 px-2 py-1 mb-1">
-                          ✨ Piloté par l'IA Gemini Vision
+                          {t.converter.option1Badge}
                         </span>
                         <p className="text-[10px] text-neutral-500 font-mono max-w-xs">
-                          La mise en page spatiale, la détection des langues et la géographie des formulaires sont gérées de façon multimodale et automatisée.
+                          {language === 'fr' ? "La mise en page spatiale, la détection des langues et la géographie des formulaires sont gérées de façon multimodale et automatisée." :
+                           language === 'en' ? "Spatial layout, language detection, and form geometry are managed multimodally and automatically." :
+                           language === 'es' ? "El diseño espacial, la detección de idiomas y la geometría de los formularios se gestionan de forma multimodal y automática." :
+                           "Layout, Spracherkennung und Formulargeometrie werden multimodal und automatisch verwaltet."}
                         </p>
                       </div>
                     )}
                     {/* Select Language */}
                     <div className="space-y-1.5" id="container_ocr_langs">
                       <label className="text-xs font-mono font-bold uppercase text-neutral-700 flex items-center justify-between">
-                        <span>Langues OCR (sélection multiple)</span>
-                        <span className="text-[9px] text-neutral-400 normal-case">✓ Cache locale | ☁ CDN / R2</span>
+                        <span>{t.converter.languagesTitle}</span>
+                        <span className="text-[9px] text-neutral-400 normal-case">
+                          {language === 'fr' ? "✓ Cache locale | ☁ CDN / R2" : "✓ Local cache | ☁ CDN / R2"}
+                        </span>
                       </label>
                       <div className="grid grid-cols-2 gap-2 p-2 bg-neutral-50 border-2 border-[#141414] min-h-[96px]">
                         {availableLangs.map((lang) => {
@@ -1652,7 +1333,7 @@ export default function App() {
                     {/* Preserving details */}
                     <div className="space-y-1.5">
                       <label className="text-xs font-mono font-bold uppercase text-neutral-700 flex items-center gap-1">
-                        Formatage & Layout cible
+                        {t.converter.layoutRetention}
                       </label>
                       <select 
                         id="select_format_retention"
@@ -1660,9 +1341,9 @@ export default function App() {
                         onChange={(e) => setFormatRetention(e.target.value as any)}
                         className="w-full p-2.5 text-xs bg-white border-2 border-[#141414] rounded-none focus:outline-none focus:bg-[#EBEBE8] font-semibold"
                       >
-                        <option value="structured">Mise en page structurée (Paragraphes, Headings)</option>
-                        <option value="flow">Flux continu brut (Parfait pour traduction)</option>
-                        <option value="text">Texte strict sans décoration</option>
+                        <option value="structured">{t.converter.layoutStructured}</option>
+                        <option value="flow">{t.converter.layoutFluid}</option>
+                        <option value="text">{t.converter.layoutText}</option>
                       </select>
                     </div>
                   </div>
@@ -1673,7 +1354,12 @@ export default function App() {
                       <div className="space-y-3 w-full">
                         <div className="p-3 bg-emerald-50 border-2 border-emerald-600 text-emerald-950 text-xs font-semibold flex items-center gap-2">
                           <CheckCircle2 className="w-4.5 h-4.5 text-emerald-600 shrink-0" />
-                          <span> Fichier local chargé : <strong>{selectedFile.name}</strong>. Cliquez sur le bouton ci-dessous pour démarrer le traitement de conversion OCR d'image ou textuel.</span>
+                          <span>
+                            {language === 'fr' ? <>Fichier local chargé : <strong>{selectedFile.name}</strong>. Cliquez sur le bouton ci-dessous pour démarrer le traitement de conversion OCR d'image ou textuel.</> :
+                             language === 'en' ? <>Local file loaded: <strong>{selectedFile.name}</strong>. Click the button below to start image or text OCR conversion processing.</> :
+                             language === 'es' ? <>Archivo local cargado: <strong>{selectedFile.name}</strong>. Haga clic en el botón de abajo para iniciar el procesamiento de conversión OCR de imagen o texto.</> :
+                             <>Lokale Datei geladen: <strong>{selectedFile.name}</strong>. Klicken Sie auf die Schaltfläche unten, um die Bild- oder Text-OCR-Konvertierungsverarbeitung zu starten.</>}
+                          </span>
                         </div>
                         <div className="flex flex-col sm:flex-row gap-3">
                           <button 
@@ -1686,7 +1372,7 @@ export default function App() {
                             }`}
                           >
                             <Cpu className="w-5 h-5" />
-                            Lancer la conversion active de mon fichier
+                            {t.converter.btnConvert}
                           </button>
                           
                           <button
@@ -1695,14 +1381,20 @@ export default function App() {
                             onClick={resetConverterStateAndClearFile}
                             className="py-4 px-4 bg-white border-2 border-[#141414] text-[#141414] font-mono font-bold text-xs rounded-none hover:bg-neutral-100 transition-colors"
                           >
-                            Désélectionner le fichier
+                            {language === 'fr' ? 'Désélectionner le fichier' :
+                             language === 'en' ? 'Deselect file' :
+                             language === 'es' ? 'Deseleccionar archivo' :
+                             'Datei abwählen'}
                           </button>
                         </div>
                       </div>
                     ) : (
                       <div className="space-y-3 w-full">
                         <div className="p-3 bg-neutral-100 border-2 border-dashed border-neutral-300 text-neutral-500 text-xs font-medium text-center">
-                          Veuillez sélectionner ou faire glisser-déposer un fichier PDF dans la zone supérieure pour commencer-
+                          {language === 'fr' ? 'Veuillez sélectionner ou faire glisser-déposer un fichier PDF dans la zone supérieure pour commencer.' :
+                           language === 'en' ? 'Please select or drag and drop a PDF file in the area above to begin.' :
+                           language === 'es' ? 'Seleccione o arrastre y suelte un archivo PDF en el área de arriba para comenzar.' :
+                           'Bitte wählen Sie eine PDF-Datei aus oder ziehen Sie sie in den oberen Bereich, um zu beginnen.'}
                         </div>
                         <button 
                           id="btn_convert"
@@ -1710,7 +1402,10 @@ export default function App() {
                           className="w-full py-3.5 px-5 text-xs font-mono font-black uppercase tracking-wider rounded-none transition-all flex items-center justify-center gap-2 border-2 bg-[#E4E3E0] border-neutral-400 text-neutral-400 cursor-not-allowed"
                         >
                           <Cpu className="w-4 h-4" />
-                          Lancer la conversion (En attente de fichier)
+                          {language === 'fr' ? 'Lancer la conversion (En attente de fichier)' :
+                           language === 'en' ? 'Start conversion (Waiting for file)' :
+                           language === 'es' ? 'Iniciar conversión (Esperando archivo)' :
+                           'Konvertierung starten (Warte auf Datei)'}
                         </button>
                       </div>
                     )}
@@ -1721,8 +1416,19 @@ export default function App() {
                 {backendStats && (
                   <div className="bg-[#EBEBE8] border-2 border-[#141414] rounded-none p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shadow-[2px_2px_0px_0px_#141414]">
                     <div>
-                      <h4 className="text-xs font-mono font-bold uppercase text-neutral-800">Optimisations serveur détectées :</h4>
-                      <p className="text-[11px] text-neutral-700 mt-0.5">Le serveur recommande de forcer l'analyse : <span className="underline font-bold font-mono">{backendStats.ocrMode}</span></p>
+                      <h4 className="text-xs font-mono font-bold uppercase text-neutral-800">
+                        {language === 'fr' ? 'Optimisations serveur détectées :' :
+                         language === 'en' ? 'Server optimizations detected:' :
+                         language === 'es' ? 'Optimizaciones de servidor detectadas:' :
+                         'Serveroptimierungen erkannt:'}
+                      </h4>
+                      <p className="text-[11px] text-neutral-700 mt-0.5">
+                        {language === 'fr' ? "Le serveur recommande de forcer l'analyse : " :
+                         language === 'en' ? 'Server recommends forcing analysis: ' :
+                         language === 'es' ? 'El servidor recomienda forzar el análisis: ' :
+                         'Server empfiehlt, die Analyse zu erzwingen: '}
+                        <span className="underline font-bold font-mono">{backendStats.ocrMode}</span>
+                      </p>
                     </div>
                     <div className="text-right text-[11px] font-mono text-[#141414] opacity-80">
                       <div>Cache Redis: {backendStats.tuning.upstashCacheDuration}</div>
@@ -1737,7 +1443,12 @@ export default function App() {
                     <div className="flex items-center justify-between gap-4 mb-3">
                       <div className="flex items-center gap-2">
                         <Terminal className="text-neutral-500 w-4.5 h-4.5" />
-                        <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">Console d'exécution du flux</span>
+                        <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">
+                          {language === 'fr' ? "Console d'exécution du flux" :
+                           language === 'en' ? "Execution stream console" :
+                           language === 'es' ? "Consola de flujo de ejecución" :
+                           "Ausführungs-Stream-Konsole"}
+                        </span>
                       </div>
                       <span className="text-xs text-white font-mono font-semibold">{progressPercent}%</span>
                     </div>
@@ -1762,14 +1473,24 @@ export default function App() {
                       {conversionStatus === 'parsing' && (
                         <div className="text-neutral-400 pl-4 flex items-center gap-2">
                           <RefreshCw className="w-3 h-3 animate-spin" />
-                          <span>Analyse formelle de la structure des pages PDF en cours...</span>
+                          <span>
+                            {language === 'fr' ? 'Analyse formelle de la structure des pages PDF en cours...' :
+                             language === 'en' ? 'Formally analyzing PDF page structures...' :
+                             language === 'es' ? 'Analizando formalmente la estructura de las páginas PDF...' :
+                             'Formale Analyse der PDF-Seitenstruktur läuft...'}
+                          </span>
                         </div>
                       )}
 
                       {conversionStatus === 'ocr' && (
                         <div className="text-[#bfdbfe] pl-4 flex items-center gap-2 animate-pulse">
                           <Cpu className="w-3 h-3 animate-spin" />
-                          <span>OCR Tesseract de la page par division chromatique...</span>
+                          <span>
+                            {language === 'fr' ? 'OCR Tesseract de la page par division chromatique...' :
+                             language === 'en' ? 'Tesseract OCR page analysis via chromatic division...' :
+                             language === 'es' ? 'Análisis de página Tesseract OCR mediante división cromática...' :
+                             'Tesseract OCR Seitenanalyse über chromatische Teilung...'}
+                          </span>
                         </div>
                       )}
                     </div>
@@ -1785,13 +1506,29 @@ export default function App() {
                           <CheckCircle2 className="w-7 h-7" />
                         </div>
                         <div>
-                          <h4 className="text-sm font-mono font-black uppercase tracking-tight text-neutral-950">Conversion achevée avec brio !</h4>
-                          <p className="text-xs text-neutral-500 mt-1">Fichier prêt pour édition instantanée au format Microsoft Word (.docx).</p>
+                          <h4 className="text-sm font-mono font-black uppercase tracking-tight text-neutral-950">
+                            {language === 'fr' ? 'Conversion achevée avec brio !' :
+                             language === 'en' ? 'Conversion completed brilliantly!' :
+                             language === 'es' ? '¡Conversión completada con éxito!' :
+                             'Konvertierung erfolgreich abgeschlossen!'}
+                          </h4>
+                          <p className="text-xs text-neutral-500 mt-1">
+                            {language === 'fr' ? 'Fichier prêt pour édition instantanée au format Microsoft Word (.docx).' :
+                             language === 'en' ? 'File ready for instant editing in Microsoft Word format (.docx).' :
+                             language === 'es' ? 'Archivo listo para edición instantánea en formato Microsoft Word (.docx).' :
+                             'Datei bereit zur sofortigen Bearbeitung im Microsoft Word-Format (.docx).'}
+                          </p>
                           
                           <div className="flex flex-wrap gap-2 mt-2">
-                            <span className="text-[10px] font-mono px-2 py-0.5 bg-neutral-100 border border-neutral-300 rounded-none text-neutral-600">Langue: {result.detectedLanguage}</span>
-                            <span className="text-[10px] font-mono px-2 py-0.5 bg-neutral-100 border border-neutral-300 rounded-none text-neutral-600">Pages: {result.pages.length}</span>
-                            <span className="text-[10px] font-mono px-2 py-0.5 bg-neutral-100 border border-neutral-300 rounded-none text-neutral-600 font-bold">OCR: {result.pages.some(p => p.ocrApplied) ? 'Oui, Tesseract' : 'Non requis'}</span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 bg-neutral-100 border border-neutral-300 rounded-none text-neutral-600">
+                              {language === 'fr' ? 'Langue' : language === 'en' ? 'Language' : language === 'es' ? 'Idioma' : 'Sprache'}: {result.detectedLanguage}
+                            </span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 bg-neutral-100 border border-neutral-300 rounded-none text-neutral-600">
+                              {language === 'fr' ? 'Pages' : language === 'en' ? 'Pages' : language === 'es' ? 'Páginas' : 'Seiten'}: {result.pages.length}
+                            </span>
+                            <span className="text-[10px] font-mono px-2 py-0.5 bg-neutral-100 border border-neutral-300 rounded-none text-neutral-600 font-bold">
+                              OCR: {result.pages.some(p => p.ocrApplied) ? (language === 'fr' ? 'Oui, Tesseract' : language === 'en' ? 'Yes, Tesseract' : language === 'es' ? 'Sí, Tesseract' : 'Ja, Tesseract') : (language === 'fr' ? 'Non requis' : language === 'en' ? 'Not required' : language === 'es' ? 'No requerido' : 'Nicht erforderlich')}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -1804,7 +1541,10 @@ export default function App() {
                         className="py-3 px-6 bg-emerald-600 text-white rounded-none hover:bg-emerald-700 font-bold text-xs uppercase tracking-wider transition-colors flex items-center gap-1.5 border-2 border-[#141414] cursor-pointer"
                       >
                         <Download className="w-4 h-4" />
-                        Télécharger le fichier .Word
+                        {language === 'fr' ? 'Télécharger le fichier .Word' :
+                         language === 'en' ? 'Download .Word file' :
+                         language === 'es' ? 'Descargar archivo .Word' :
+                         'Lade .Word-Datei herunter'}
                       </a>
                     </div>
 
@@ -1814,9 +1554,14 @@ export default function App() {
                         <div>
                           <h3 className="text-xs font-mono font-black uppercase text-neutral-950 flex items-center gap-2">
                             <Eye className="w-4 h-4 text-emerald-600" />
-                            <span>Visualisateur de texte extrait & OCR</span>
+                            <span>{t.converter.previewTitle || (language === 'fr' ? 'Visualisateur de texte extrait & OCR' : 'Extracted Text & OCR Previewer')}</span>
                           </h3>
-                          <p className="text-[11px] text-neutral-500 mt-0.5">Inspectez et copiez le texte numérisé de chaque page.</p>
+                          <p className="text-[11px] text-neutral-500 mt-0.5">
+                            {language === 'fr' ? 'Inspectez et copiez le texte numérisé de chaque page.' :
+                             language === 'en' ? 'Inspect and copy the scanned text from each page.' :
+                             language === 'es' ? 'Inspeccione y copie el texto escaneado de cada página.' :
+                             'Überprüfen und kopieren Sie den gescannten Text von jeder Seite.'}
+                          </p>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {result.pages.map((p) => {
@@ -1832,7 +1577,7 @@ export default function App() {
                                     : 'bg-white text-neutral-700 border-neutral-350 hover:bg-neutral-100'
                                 }`}
                               >
-                                Page {p.pageNumber}
+                                {language === 'fr' ? 'Page' : language === 'en' ? 'Page' : language === 'es' ? 'Página' : 'Seite'} {p.pageNumber}
                               </button>
                             );
                           })}
@@ -1849,12 +1594,18 @@ export default function App() {
                                 {activePage.ocrApplied ? (
                                   <>
                                     <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-                                    Reconnaissance OCR Appliquée
+                                    {language === 'fr' ? 'Reconnaissance OCR Appliquée' :
+                                     language === 'en' ? 'OCR Recognition Applied' :
+                                     language === 'es' ? 'Reconocimiento OCR Aplicado' :
+                                     'OCR-Erkennung Angewendet'}
                                   </>
                                 ) : (
                                   <>
                                     <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
-                                    Extraction Directe Intelligente
+                                    {language === 'fr' ? 'Extraction Directe Intelligente' :
+                                     language === 'en' ? 'Intelligent Direct Extraction' :
+                                     language === 'es' ? 'Extracción Directa Inteligente' :
+                                     'Intelligente Direkte Extraktion'}
                                   </>
                                 )}
                               </span>
@@ -1862,18 +1613,26 @@ export default function App() {
                                 id="btn_copy_page_text"
                                 onClick={() => {
                                   navigator.clipboard.writeText(activePage.text);
-                                  addLog(`Presse-papiers : Texte de la page ${activePage.pageNumber} copié.`);
+                                  addLog(
+                                    language === 'fr' ? `Presse-papiers : Texte de la page ${activePage.pageNumber} copié.` :
+                                    language === 'en' ? `Clipboard: Page ${activePage.pageNumber} text copied.` :
+                                    language === 'es' ? `Portapapeles: Texto de la página ${activePage.pageNumber} copiado.` :
+                                    `Zwischenablage: Text von Seite ${activePage.pageNumber} kopiert.`
+                                  );
                                 }}
                                 className="px-2 py-0.5 bg-white border border-neutral-400 hover:border-[#141414] text-[10px] font-bold text-neutral-600 flex items-center gap-1 hover:text-[#141414]"
                               >
                                 <Copy className="w-3 h-3" />
-                                Copier le texte
+                                {language === 'fr' ? 'Copier le texte' :
+                                 language === 'en' ? 'Copy text' :
+                                 language === 'es' ? 'Copiar texto' :
+                                 'Text kopieren'}
                               </button>
                             </div>
 
                             <div className="p-5 font-sans bg-[#FAF9F6] border border-[#141414] min-h-[140px] text-neutral-800 text-xs leading-relaxed whitespace-pre-wrap relative shadow-inner overflow-y-auto max-h-96">
                               <div className="absolute right-3 top-3 select-none text-[9px] font-mono font-bold text-neutral-300 uppercase tracking-widest">
-                                Page {activePage.pageNumber} / {result.pages.length}
+                                {language === 'fr' ? 'Page' : language === 'en' ? 'Page' : language === 'es' ? 'Página' : 'Seite'} {activePage.pageNumber} / {result.pages.length}
                               </div>
                               {activePage.text}
                             </div>
@@ -1887,705 +1646,6 @@ export default function App() {
               </div>
             )}
 
-            {/* TAB 1.5: PDF COMPRESSION INTELLIGENTE */}
-            {activeTab === 'compress' && (
-              <div className="space-y-6" id="tab_contents_compress text-left">
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3] p-6 transition-all text-left">
-                  <h2 className="text-base font-mono font-black uppercase tracking-tight text-neutral-950 dark:text-neutral-50 mb-1">Moteur de Compression PDF Intelligente</h2>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-4 normal-case">Réduisez considérablement la taille de vos documents PDF grâce à nos algorithmes d'optimisation vectorielle et de re-compression chromatique d'images.</p>
-
-                  <div 
-                    id="compress_drop_zone"
-                    onDragOver={(e) => { e.preventDefault(); setCompressDragging(true); }}
-                    onDragLeave={() => setCompressDragging(false)}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setCompressDragging(false);
-                      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                        setCompressFile(e.dataTransfer.files[0]);
-                        setCompressStatus('idle');
-                        setCompressResult(null);
-                        setCompressError(null);
-                      }
-                    }}
-                    onClick={() => {
-                      const el = document.getElementById('compress_file_input');
-                      if (el) el.click();
-                    }}
-                    className={`border-2 border-dashed rounded-none p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-all ${
-                      compressDragging 
-                        ? 'border-[#141414] dark:border-white bg-[#EBEBE8] dark:bg-neutral-800 scale-[0.99]' 
-                        : compressFile 
-                        ? 'border-emerald-600 bg-emerald-50/20 dark:bg-emerald-950/25' 
-                        : 'border-[#141414] dark:border-[#F4F4F3] hover:bg-[#E4E3E0]/40 dark:hover:bg-neutral-850 bg-neutral-50/50 dark:bg-neutral-900/40'
-                    }`}
-                  >
-                    <input 
-                      id="compress_file_input"
-                      type="file" 
-                      onChange={(e) => {
-                        if (e.target.files && e.target.files.length > 0) {
-                          setCompressFile(e.target.files[0]);
-                          setCompressStatus('idle');
-                          setCompressResult(null);
-                          setCompressError(null);
-                        }
-                      }} 
-                      accept=".pdf" 
-                      className="hidden" 
-                    />
-                    
-                    <div className="p-3 bg-[#141414] dark:bg-white text-[#E4E3E0] dark:text-[#141414] rounded-none mb-3">
-                      <Minimize2 className="w-8 h-8" />
-                    </div>
-
-                    {compressFile ? (
-                      <div>
-                        <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-100">{compressFile.name}</p>
-                        <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1 font-mono uppercase font-bold">Fichier prêt pour compression ({(compressFile.size / (1024 * 1024)).toFixed(2)} MB)</p>
-                      </div>
-                    ) : (
-                      <div>
-                        <p className="text-sm font-bold text-neutral-900 dark:text-neutral-100 uppercase tracking-tight">Glissez-déposez votre fichier .pdf ici, ou <span className="underline decoration-2">parcourez l'ordinateur</span></p>
-                        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Accepte tous les documents PDF couleur, haute résolution ou scannés</p>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Honeypot Input Shield */}
-                  <div aria-hidden="true" className="hidden opacity-0 pointer-events-none w-0 h-0">
-                    <input type="text" tabIndex={-1} autoComplete="off" />
-                  </div>
-
-                  {/* Choice level of compression */}
-                  <div className="mt-6 border-b-2 border-dashed border-neutral-200 dark:border-neutral-700 pb-6 text-left">
-                    <h3 className="text-xs font-mono font-black uppercase text-neutral-900 dark:text-neutral-100 mb-3 tracking-wider">
-                      Sélectionnez le niveau d'optimisation
-                    </h3>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {/* Light */}
-                      <button
-                        type="button"
-                        onClick={() => setCompressLevel('light')}
-                        className={`text-left p-4 cursor-pointer transition-all border-2 flex flex-col justify-between h-full rounded-none ${
-                          compressLevel === 'light' 
-                            ? 'bg-neutral-50 dark:bg-neutral-800 border-[#141414] dark:border-white shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]' 
-                            : 'bg-white dark:bg-neutral-900 border-neutral-300 dark:border-neutral-700 hover:bg-neutral-50 hover:border-neutral-500 dark:hover:bg-neutral-850'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center gap-2 mb-2">
-                            <input 
-                              type="radio" 
-                              checked={compressLevel === 'light'} 
-                              onChange={() => {}} 
-                              className="accent-neutral-900 dark:accent-white scale-110 pointer-events-none" 
-                            />
-                            <span className="font-mono text-xs font-black uppercase tracking-tight text-neutral-900 dark:text-white">
-                              🪶 Léger (Prepress)
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-neutral-600 dark:text-neutral-300 leading-relaxed normal-case">
-                            Basse compression. Idéal pour conserver une fidélité d'impression absolue, les plans vectoriels et les scans OCR.
-                          </p>
-                        </div>
-                        <div className="mt-4 pt-2 border-t border-neutral-150 dark:border-neutral-700">
-                          <span className="text-[10px] bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 px-1.5 py-0.5 font-mono font-bold uppercase">Qualité max</span>
-                        </div>
-                      </button>
-
-                      {/* Medium */}
-                      <button
-                        type="button"
-                        onClick={() => setCompressLevel('medium')}
-                        className={`text-left p-4 cursor-pointer transition-all border-2 flex flex-col justify-between h-full rounded-none ${
-                          compressLevel === 'medium' 
-                            ? 'bg-neutral-50 dark:bg-neutral-800 border-[#141414] dark:border-white shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]' 
-                            : 'bg-white dark:bg-neutral-900 border-neutral-300 dark:border-neutral-700 hover:bg-neutral-50 hover:border-neutral-500 dark:hover:bg-neutral-850'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center gap-2 mb-2">
-                            <input 
-                              type="radio" 
-                              checked={compressLevel === 'medium'} 
-                              onChange={() => {}} 
-                              className="accent-neutral-900 dark:accent-white scale-110 pointer-events-none" 
-                            />
-                            <span className="font-mono text-xs font-black uppercase tracking-tight text-neutral-900 dark:text-white">
-                              ⚖ Équilibré (E-book)
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-neutral-600 dark:text-neutral-300 leading-relaxed normal-case">
-                            Excellent compromis entre poids et netteté visuelle. Idéal pour la lecture sur écran et les liseuses.
-                          </p>
-                        </div>
-                        <div className="mt-4 pt-2 border-t border-neutral-150 dark:border-neutral-700">
-                          <span className="text-[10px] bg-blue-100 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 px-1.5 py-0.5 font-mono font-bold uppercase">Recommandé</span>
-                        </div>
-                      </button>
-
-                      {/* Strong */}
-                      <button
-                        type="button"
-                        onClick={() => setCompressLevel('strong')}
-                        className={`text-left p-4 cursor-pointer transition-all border-2 flex flex-col justify-between h-full rounded-none ${
-                          compressLevel === 'strong' 
-                            ? 'bg-neutral-50 dark:bg-neutral-800 border-[#141414] dark:border-white shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]' 
-                            : 'bg-white dark:bg-neutral-900 border-neutral-300 dark:border-neutral-700 hover:bg-neutral-50 hover:border-neutral-500 dark:hover:bg-neutral-850'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-center gap-2 mb-2">
-                            <input 
-                              type="radio" 
-                              checked={compressLevel === 'strong'} 
-                              onChange={() => {}} 
-                              className="accent-neutral-900 dark:accent-white scale-110 pointer-events-none" 
-                            />
-                            <span className="font-mono text-xs font-black uppercase tracking-tight text-neutral-900 dark:text-white">
-                              ⚡ Fort (Screen)
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-neutral-600 dark:text-neutral-300 leading-relaxed normal-case">
-                            Forte compression. Réduction maximale des images (72 dpi) pour assurer un envoi ultra rapide par e-mail.
-                          </p>
-                        </div>
-                        <div className="mt-4 pt-2 border-t border-neutral-150 dark:border-neutral-700">
-                          <span className="text-[10px] bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 px-1.5 py-0.5 font-mono font-bold uppercase">Taille minimale</span>
-                        </div>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Actions Area */}
-                  <div className="mt-6 text-left">
-                    {compressFile ? (
-                      <div className="space-y-3 w-full">
-                        {compressError && (
-                          <div className="p-3 bg-red-50 dark:bg-red-950/20 border-2 border-red-600 text-red-950 dark:text-red-300 text-xs font-semibold flex items-center gap-2 normal-case">
-                            <AlertTriangle className="w-4.5 h-4.5 text-red-600 shrink-0" />
-                            <span>{compressError}</span>
-                          </div>
-                        )}
-                        <div className="flex flex-col sm:flex-row gap-3">
-                          <button 
-                            id="btn_compress_start"
-                            type="button"
-                            onClick={handlePdfCompression}
-                            disabled={compressStatus === 'uploading' || compressStatus === 'compressing'}
-                            className={`flex-1 py-4 px-6 text-xs font-mono font-black uppercase tracking-wider rounded-none transition-all flex items-center justify-center gap-2 border-2 bg-emerald-650 border-[#141414] text-white hover:bg-emerald-700 cursor-pointer shadow-[4px_4px_0px_0px_#141414] ${
-                              compressStatus === 'uploading' || compressStatus === 'compressing'
-                                ? 'opacity-50 cursor-not-allowed shadow-none' 
-                                : ''
-                            }`}
-                          >
-                            <Minimize2 className="w-5 h-5" />
-                            Lancer la compression intelligente de mon fichier
-                          </button>
-                          
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCompressFile(null);
-                              setCompressStatus('idle');
-                              setCompressResult(null);
-                              setCompressError(null);
-                            }}
-                            className="py-4 px-4 bg-white dark:bg-neutral-800 dark:text-white border-2 border-[#141414] dark:border-[#F4F4F3] text-[#141414] font-mono font-bold text-xs rounded-none hover:bg-neutral-100 transition-colors cursor-pointer"
-                          >
-                            Supprimer le fichier
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-3 w-full">
-                        <div className="p-3 bg-neutral-100 dark:bg-neutral-900/50 border-2 border-dashed border-neutral-300 dark:border-neutral-700 text-neutral-500 text-xs font-medium text-center normal-case">
-                          Veuillez sélectionner ou faire glisser-déposer un fichier PDF dans la zone supérieure pour commencer.
-                        </div>
-                        <button 
-                          disabled
-                          className="w-full py-3.5 px-5 text-xs font-mono font-black uppercase tracking-wider rounded-none transition-all flex items-center justify-center gap-2 border-2 bg-[#E4E3E0] dark:bg-neutral-800 border-neutral-300 text-neutral-400 dark:text-neutral-500 cursor-not-allowed"
-                        >
-                          <Minimize2 className="w-4 h-4" />
-                          Lancer la compression (En attente de fichier)
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Console Log status progress */}
-                {(compressStatus === 'uploading' || compressStatus === 'compressing' || compressStatus === 'completed' || compressStatus === 'failed') && (
-                  <div className="bg-black text-[#FAF9F6] rounded-none p-5 shadow-[4px_4px_0px_0px_#141414] border-2 border-[#141414] text-left">
-                    <div className="flex items-center justify-between gap-4 mb-3">
-                      <div className="flex items-center gap-2">
-                        <Terminal className="text-emerald-400 w-4.5 h-4.5" />
-                        <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">Console d'exécution de compression</span>
-                      </div>
-                      <span className="text-xs font-mono font-semibold">{compressProgressPercent}%</span>
-                    </div>
-
-                    {/* Progress Bar */}
-                    <div className="w-full bg-neutral-800 h-2.5 rounded-none overflow-hidden mb-4 border border-[#141414]">
-                      <div 
-                        className="bg-emerald-500 h-full transition-all duration-300" 
-                        style={{ width: `${compressProgressPercent}%` }}
-                      ></div>
-                    </div>
-
-                    {/* Console list */}
-                    <div className="space-y-1.5 h-36 overflow-y-auto font-mono text-[11px] text-neutral-300 pr-2 normal-case">
-                      {compressLogs.map((log, index) => (
-                        <div key={index} className="flex gap-2 text-left">
-                          <span className="text-emerald-500 select-none">❯</span>
-                          <span>{log}</span>
-                        </div>
-                      ))}
-                      
-                      {(compressStatus === 'uploading' || compressStatus === 'compressing') && (
-                        <div className="text-emerald-400 pl-4 flex items-center gap-2 text-left">
-                          <RefreshCw className="w-3 h-3 animate-spin text-emerald-400" />
-                          <span>Moteur Ghostscript en cours d'optimisation... Veuillez patienter...</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Download banner trigger */}
-                {compressStatus === 'completed' && compressResult && (
-                  <div className="bg-white dark:bg-[#1A1A19] border-4 border-dashed border-emerald-600 rounded-none p-6 shadow-[6px_6px_0px_0px_#141414] dark:shadow-[6px_6px_0px_0px_#F4F4F3] flex flex-col md:flex-row items-center justify-between gap-5 text-left" id="compress_result_card">
-                    <div className="flex gap-3.5 items-start text-left">
-                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 rounded-none border-2 border-emerald-600 shrink-0">
-                        <CheckCircle2 className="w-7 h-7" />
-                      </div>
-                      <div>
-                        <h4 className="text-sm font-mono font-black uppercase tracking-tight text-neutral-950 dark:text-neutral-50-600">Compression achevée !</h4>
-                        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 normal-case">Fichier de poids réduit disponible au téléchargement.</p>
-                        
-                        <div className="flex flex-wrap gap-2 mt-2 font-mono text-[10px]">
-                          <span className="px-2 py-0.5 bg-neutral-100 dark:bg-neutral-850 border border-neutral-300 dark:border-neutral-700 text-neutral-600 dark:text-neutral-300">
-                            Avant : {(compressResult.originalSize / (1024 * 1024)).toFixed(2)} MB
-                          </span>
-                          <span className="px-2 py-0.5 bg-neutral-100 dark:bg-neutral-850 border border-neutral-300 dark:border-neutral-700 text-[#141414] dark:text-stone-100 font-bold text-emerald-600">
-                            Après : {(compressResult.compressedSize / (1024 * 1024)).toFixed(2)} MB (-{compressResult.ratio}%)
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex gap-2 w-full md:w-auto shrink-0 justify-end">
-                      <button
-                        onClick={() => setShowCompressModal(true)}
-                        className="py-3 px-4 bg-white hover:bg-neutral-100 dark:bg-[#1C1C1B] dark:text-white dark:border-neutral-600 text-neutral-900 font-bold font-mono text-xs uppercase cursor-pointer border-2 border-[#141414]"
-                      >
-                        Visualiser Preview
-                      </button>
-                      <a 
-                        id="btn_download_compressed"
-                        href={compressResult.downloadUrl} 
-                        download={`compressed_${compressFile?.name}`}
-                        className="py-3 px-6 bg-emerald-600 text-white rounded-none hover:bg-emerald-700 font-bold text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 border-2 border-[#141414] cursor-pointer"
-                      >
-                        <Download className="w-4 h-4" />
-                        Télécharger
-                      </a>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* TAB 2: CODEBASE NEXT.JS 14 & CI/CD CONFIGS */}
-            {activeTab === 'scaffold' && (
-              <div className="space-y-6" id="tab_contents_scaffold">
-                
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]">
-                  <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
-                    <div>
-                      <h2 className="text-base font-mono font-black uppercase text-neutral-950 dark:text-white">Boilerplate & Architectures Next.js 14 Production</h2>
-                      <p className="text-xs text-neutral-500 dark:text-neutral-400">Code structurant pour votre répertoire local. Intègre Sentry, Lefthook, et le workflow d'Actions de tests robustes.</p>
-                    </div>
-                    
-                    <button
-                      id="btn_download_project_script"
-                      onClick={downloadScaffoldZip}
-                      className="px-4 py-2 bg-white dark:bg-[#1A1A19] hover:bg-neutral-100 dark:hover:bg-neutral-800 text-[#141414] dark:text-white border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none text-xs font-mono font-bold flex items-center gap-1.5"
-                    >
-                      <Download className="w-4 h-4" />
-                      Tout exporter (Script Bash)
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-5 border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none overflow-hidden shadow-[2px_2px_0px_0px_#141414] dark:shadow-[2px_2px_0px_0px_#F4F4F3]">
-                    
-                    {/* Left sidebar directory list */}
-                    <div className="md:col-span-4 bg-[#EBEBE8] dark:bg-[#252524] border-b-2 md:border-b-0 md:border-r-2 border-[#141414] dark:border-[#F4F4F3] p-3 space-y-1">
-                      <div className="text-[10px] font-mono font-black text-neutral-500 dark:text-neutral-400 px-2 py-1 uppercase tracking-wider border-b border-[#141414]/25 dark:border-white/20 mb-2">Fichiers requis</div>
-                      
-                      {NEXT_JS_TEMPLATES.map((item, index) => (
-                        <button
-                          key={index}
-                          onClick={() => setSelectedTemplate(item)}
-                          className={`w-full text-left px-3 py-2 rounded-none text-xs font-mono transition-all flex items-center justify-between ${
-                            selectedTemplate.path === item.path 
-                              ? 'bg-[#141414] text-[#E4E3E0] dark:bg-[#F4F4F3] dark:text-[#141414] font-bold' 
-                              : 'text-neutral-700 dark:text-neutral-300 hover:bg-[#D4D3D0] dark:hover:bg-neutral-800 bg-transparent'
-                          }`}
-                        >
-                          <span className="truncate">{item.path}</span>
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Right preview area */}
-                    <div className="md:col-span-8 p-4 bg-white dark:bg-[#1A1A19] flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between border-b border-[#141414] dark:border-[#F4F4F3]/30 pb-3 mb-3">
-                          <div>
-                            <span className="text-xs font-mono font-extrabold text-neutral-950 dark:text-white uppercase tracking-tight block">{selectedTemplate.title}</span>
-                            <span className="text-[10px] text-neutral-400 dark:text-neutral-500 block mt-0.5">{selectedTemplate.description}</span>
-                          </div>
-                          
-                          <button
-                            onClick={() => handleCopyCode(selectedTemplate.content)}
-                            className="p-1 px-2.5 bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] hover:bg-[#EBEBE8] dark:hover:bg-neutral-800 rounded-none text-xs font-mono font-bold text-neutral-700 dark:text-neutral-300 flex items-center gap-1 transition-all"
-                          >
-                            {copiedFile ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                <span className="text-emerald-700 dark:text-emerald-400">Copié !</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Copier</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                        {/* Text Area */}
-                        <div className="relative font-mono">
-                          <pre className="p-4 bg-black text-neutral-200 rounded-none border border-[#141414] dark:border-neutral-850 text-[11px] font-mono whitespace-pre-wrap overflow-y-auto max-h-96 scrolling-touch">
-                            <code>{selectedTemplate.content}</code>
-                          </pre>
-                        </div>
-                      </div>
-                    </div>
-
-                  </div>
-                </div>
-
-                {/* Steps to deploy to production explanation */}
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]">
-                  <h3 className="font-mono font-black text-sm text-neutral-900 dark:text-white mb-3.5 flex items-center gap-2 border-b-2 border-[#141414] dark:border-[#F4F4F3] pb-2 uppercase">
-                    <Settings className="w-4 h-4 text-neutral-700 dark:text-neutral-350" />
-                    Comment initialiser et déployer ce projet sur votre machine ?
-                  </h3>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 text-xs text-neutral-700">
-                    <div className="space-y-1.5 p-4 bg-[#EBEBE8] dark:bg-[#252524] border border-[#141414] dark:border-[#F4F4F3] rounded-none shadow-[2px_2px_0px_0px_#141414] dark:shadow-[2px_2px_0px_0px_#F4F4F3]">
-                      <span className="font-mono text-xs font-black p-1 px-2 bg-[#141414] dark:bg-[#F4F4F3] text-[#E4E3E0] dark:text-[#141414] rounded-none">1</span>
-                      <h4 className="font-bold text-neutral-900 dark:text-white mt-1 uppercase text-xs">Initialiser le dossier</h4>
-                      <p className="text-neutral-500 dark:text-neutral-400 text-[11px]">Ouvrez un terminal et créez le projet Next :</p>
-                      <pre className="p-2 bg-black text-white font-mono text-[10px] rounded-none border border-[#141414] dark:border-neutral-800 select-all">
-                        {`cd "C:\\Users\\SALAH HP\\Desktop\\pdf-saas"\nnpm create next-app@latest .`}
-                      </pre>
-                      <p className="text-[10px] text-neutral-400 dark:text-neutral-550 font-mono">Puis copiez les fichiers ci-dessus.</p>
-                    </div>
-
-                    <div className="space-y-1.5 p-4 bg-[#EBEBE8] dark:bg-[#252524] border border-[#141414] dark:border-[#F4F4F3] rounded-none shadow-[2px_2px_0px_0px_#141414] dark:shadow-[2px_2px_0px_0px_#F4F4F3]">
-                      <span className="font-mono text-xs font-black p-1 px-2 bg-[#141414] dark:bg-[#F4F4F3] text-[#E4E3E0] dark:text-[#141414] rounded-none">2</span>
-                      <h4 className="font-bold text-neutral-900 dark:text-white mt-1 uppercase text-xs">Relier Vercel & Sentry</h4>
-                      <p className="text-neutral-500 dark:text-neutral-400 text-[11px]">Liez le dépôt et chargez le wizard d'observabilité :</p>
-                      <pre className="p-2 bg-black text-white font-mono text-[10px] rounded-none border border-[#141414] dark:border-neutral-800 select-all">
-                        {`vercel link\nnpx @sentry/wizard@latest -i nextjs`}
-                      </pre>
-                      <p className="text-[10px] text-neutral-400 dark:text-neutral-550 font-mono">Configurez Frankfurt comme région de calcul.</p>
-                    </div>
-
-                    <div className="space-y-1.5 p-4 bg-[#EBEBE8] dark:bg-[#252524] border border-[#141414] dark:border-[#F4F4F3] rounded-none shadow-[2px_2px_0px_0px_#141414] dark:shadow-[2px_2px_0px_0px_#F4F4F3]">
-                      <span className="font-mono text-xs font-black p-1 px-2 bg-[#141414] dark:bg-[#F4F4F3] text-[#E4E3E0] dark:text-[#141414] rounded-none">3</span>
-                      <h4 className="font-bold text-neutral-900 dark:text-white mt-1 uppercase text-xs">Lancer les hooks githooks</h4>
-                      <p className="text-neutral-500 dark:text-neutral-400 text-[11px]">Enclenchez le formateur lefthook pre-commit :</p>
-                      <pre className="p-2 bg-black text-white font-mono text-[10px] rounded-none border border-[#141414] dark:border-neutral-800 select-all">
-                        {`npx lefthook install`}
-                      </pre>
-                      <p className="text-[10px] text-neutral-400 dark:text-neutral-550 font-mono">Empêche les commits non conventionnels ou cassés.</p>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-            )}
-
-            {/* TAB 3: SENTRY DEBUG TESTING */}
-            {activeTab === 'sentry' && (
-              <div className="space-y-6" id="tab_contents_sentry">
-                
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]">
-                  <div className="flex items-center gap-2.5 mb-2 border-b-2 border-[#141414] dark:border-[#F4F4F3] pb-2">
-                    <ShieldCheck className="w-5 h-5 text-neutral-950 dark:text-white" />
-                    <h2 className="text-base font-mono font-black uppercase text-neutral-950 dark:text-white">Console de Tests d'Observabilité - Sentry.io</h2>
-                  </div>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-5">
-                    Remplissez la contrainte "Definition of Done (DoD)": Testez à chaud comment Sentry intercepte les erreurs serveur à travers un endpoint paramétré.
-                  </p>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    {/* Simulator Trigger block */}
-                    <div className="border-2 border-[#141414] dark:border-[#F4F4F3] bg-[#EBEBE8] dark:bg-[#252524] rounded-none p-5 space-y-4 shadow-[2px_2px_0px_0px_#141414] dark:shadow-[2px_2px_0px_0px_#F4F4F3]">
-                      <h3 className="text-xs font-mono font-extrabold uppercase tracking-wider text-neutral-800 dark:text-white">Déclencher des requêtes d'erreur</h3>
-                      <p className="text-xs text-neutral-600 dark:text-neutral-300">
-                        Appelez l'API d'état saine, ou simulez un crash fatal de l'API router pour forcer la cascade d'interrogations Sentry.
-                      </p>
-
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <button 
-                          id="btn_test_health_success"
-                          onClick={() => testExpressHealth(false)}
-                          disabled={healthLoading}
-                          className="flex-1 py-2.5 px-3 bg-white dark:bg-[#1A1A19] hover:bg-neutral-100 dark:hover:bg-neutral-850 border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none text-neutral-900 dark:text-white text-xs font-mono font-bold transition-colors"
-                        >
-                          Appel correct (/api/health)
-                        </button>
-
-                        <button 
-                          id="btn_test_health_error"
-                          onClick={() => testExpressHealth(true)}
-                          disabled={healthLoading}
-                          className="flex-1 py-2.5 px-3 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/45 border-2 border-rose-200 dark:border-rose-900 text-xs font-mono font-bold rounded-none transition-colors animate-pulse"
-                        >
-                          Déclencher Erreur Sentry
-                        </button>
-                      </div>
-
-                      <div className="text-[11px] text-neutral-400 dark:text-neutral-500 font-mono">
-                        L'option d'erreur va simuler un throw d'exception non capturé, qui est instantanément envoyé au dashboard.
-                      </div>
-                    </div>
-
-                    {/* Sentry Logs console output */}
-                    <div className="bg-black text-[#E4E3E0] rounded-none p-5 border-2 border-[#141414] dark:border-[#F4F4F3] shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3] flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between text-[11px] font-mono text-neutral-400 mb-3.5">
-                          <span className="font-bold text-white uppercase tracking-wider">Terminal Sentry logs</span>
-                          <span>{healthLoading ? 'Requête...' : 'Prêt'}</span>
-                        </div>
-
-                        {sentryResponse ? (
-                          <pre className="text-[11px] font-mono text-neutral-200 space-y-2 overflow-x-auto whitespace-pre-wrap max-h-40">
-                            {JSON.stringify(sentryResponse, null, 2)}
-                          </pre>
-                        ) : (
-                          <div className="text-[11px] font-mono text-neutral-500 italic text-center py-6">
-                            Cliquez sur un bouton à gauche pour simuler l'intercepteur API.
-                          </div>
-                        )}
-                      </div>
-
-                      {sentryResponse && (
-                        <div className="mt-4 pt-3 border-t border-neutral-800 flex items-center justify-between text-[10px] font-mono">
-                          <span className={`${sentryErrorTriggered ? 'text-rose-400 animate-pulse' : 'text-emerald-400'}`}>
-                            {sentryErrorTriggered ? '● SENTRY_CAPTURE_OK' : '● SYSTEM_OK'}
-                          </span>
-                          <span className="text-neutral-500 font-mono">HTTP {sentryErrorTriggered ? 500 : 200}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Sentry checklist guide */}
-                <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none p-6 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]">
-                  <h3 className="font-mono font-black text-sm text-neutral-900 dark:text-white mb-3 uppercase">Configuration du Dashboard Web Sentry :</h3>
-                  <ol className="list-decimal list-inside space-y-2.5 text-xs text-neutral-700 dark:text-neutral-300 pl-1 font-mono">
-                    <li>Créez votre projet Sentry sous l'organisation <code className="p-0.5 px-1 bg-neutral-100 dark:bg-neutral-800 font-mono text-[11px] rounded-none border border-[#141414] dark:border-neutral-700">pdf-saas-org</code>.</li>
-                    <li>Copiez le token d'intégration unique, puis assignez-le à la variable <code className="p-0.5 px-1 bg-neutral-100 dark:bg-neutral-800 font-mono text-[11px] rounded-none border border-[#141414] dark:border-neutral-700">SENTRY_DSN</code>.</li>
-                    <li>Sentry intègre automatiquement un handler global sur toutes les Routes de l'App Router (<code className="p-0.5 px-1 bg-neutral-100 dark:bg-neutral-800 font-mono text-[11px] rounded-none border border-[#141414] dark:border-neutral-700">src/app/api/...</code>) d'où la capture parfaite lors du test d'erreur !</li>
-                  </ol>
-                </div>
-
-              </div>
-            )}
-
-          </div>
-
-          {/* LEFT EXPLANATION RAIL - Adhering to professional instructions & density */}
-          <div className="lg:col-span-4 space-y-6">
-            
-            {/* Project status checklist */}
-            <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none p-5 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]" id="checklist_widget">
-              <h3 className="font-display font-black text-sm tracking-tight text-neutral-950 dark:text-neutral-50 uppercase mb-3.5 flex items-center justify-between border-b-2 border-[#141414] dark:border-[#F4F4F3] pb-2">
-                <span>Validation du Projet</span>
-                <span className="text-[10px] text-neutral-500 dark:text-neutral-400 font-mono">DoD Status</span>
-              </h3>
-              <div className="space-y-4">
-                <div className="flex items-start gap-2.5">
-                  <div className="mt-0.5 p-0.5 bg-[#141414] dark:bg-white text-white dark:text-black">
-                    <Check className="w-3.5 h-3.5" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-neutral-900 dark:text-neutral-100 block uppercase tracking-wide">Installations Sûres</span>
-                    <p className="text-[11px] text-neutral-600 dark:text-neutral-300 mt-0.5">tesseract.js et docx injectés avec succès dans l'Applet Node.</p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5">
-                  <div className="mt-0.5 p-0.5 bg-[#141414] dark:bg-white text-white dark:text-black">
-                    <Check className="w-3.5 h-3.5" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-neutral-900 dark:text-neutral-100 block uppercase tracking-wide">CI/CD & Deploy configs</span>
-                    <p className="text-[11px] text-neutral-600 dark:text-neutral-300 mt-0.5">Workflow GitHub Actions pour Lint/Tsc/Vitest et Vercel configuré.</p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5">
-                  <div className="mt-0.5 p-0.5 bg-[#141414] dark:bg-white text-white dark:text-black">
-                    <Check className="w-3.5 h-3.5" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-neutral-900 dark:text-neutral-100 block uppercase tracking-wide">Observabilité & Sentry</span>
-                    <p className="text-[11px] text-neutral-600 dark:text-neutral-300 mt-0.5">Routes Next et Sentry SDK setup. Test Sentry d'erreurs activable en 1 clic.</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-5 pt-4 border-t-2 border-[#141414] dark:border-[#F4F4F3]">
-                <div className="bg-[#E4E3E0] dark:bg-neutral-900 rounded-none p-3 border border-[#141414] dark:border-[#F4F4F3] flex items-center gap-2">
-                  <Terminal className="text-[#141414] dark:text-[#F4F4F3] w-4 h-4 shrink-0" />
-                  <span className="text-[11px] font-mono font-bold text-neutral-850 dark:text-neutral-200 block truncate">
-                    Target folder: /pdf-saas
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Quick action buttons for faster review */}
-            <div className="bg-[#141414] text-[#E4E3E0] rounded-none p-5 border-2 border-[#141414] shadow-[4px_4px_0px_0px_#141414] space-y-4">
-              <div>
-                <h4 className="text-xs font-mono font-extrabold uppercase tracking-widest text-[#E4E3E0]/70">Actions rapides local</h4>
-                <p className="text-xs text-[#E4E3E0]/90 mt-1">Générez instantanément le script bash contenant l'intégralité du code et dossiers pour l'exécuter dans votre dossier machine.</p>
-              </div>
-              <button 
-                id="btn_download_shell"
-                onClick={downloadScaffoldZip}
-                className="w-full py-2.5 px-4 bg-white text-neutral-950 font-black text-xs uppercase tracking-wider rounded-none hover:bg-neutral-100 transition-colors flex items-center justify-center gap-1.5 border-2 border-[#141414]"
-              >
-                <Download className="w-3.5 h-3.5 font-bold" />
-                Télécharger le script setup-pdf-saas.sh
-              </button>
-              <div className="text-[10px] text-[#E4E3E0]/60 font-mono text-center">
-                Permet d'initialiser le projet localement en 2 secondes !
-              </div>
-            </div>
-
-            {/* Environment Variables example */}
-            <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none p-5 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]">
-              <h4 className="text-xs font-mono font-black uppercase text-neutral-900 dark:text-neutral-100 mb-3 tracking-wider border-b-2 border-[#141414] dark:border-[#F4F4F3] pb-2">Variables d'environnement (.env)</h4>
-              <div className="p-3 bg-[#EBEBE8] dark:bg-neutral-900 border border-[#141414] dark:border-[#F4F4F3] font-mono text-[11px] text-[#141414] dark:text-[#F4F4F3] space-y-2 overflow-x-auto">
-                <div># Upstash Secrets</div>
-                <div>UPSTASH_REDIS_REST_URL="https://..."</div>
-                <div>UPSTASH_REDIS_REST_TOKEN="token_..."</div>
-                <div className="pt-2"># Sentry Observability</div>
-                <div>SENTRY_DSN="https://..."</div>
-                <div>NEXT_PUBLIC_SENTRY_DSN="https://..."</div>
-                <div className="pt-2"># Cloudflare R2 Credentials</div>
-                <div>R2_ACCESS_KEY_ID="id_..."</div>
-                <div>R2_SECRET_ACCESS_KEY="sec_..."</div>
-              </div>
-            </div>
-
-            {/* Cloud Diagnostics Panel */}
-            <div className="bg-white dark:bg-[#1A1A19] border-2 border-[#141414] dark:border-[#F4F4F3] rounded-none p-5 shadow-[4px_4px_0px_0px_#141414] dark:shadow-[4px_4px_0px_0px_#F4F4F3]">
-              <h4 className="text-xs font-mono font-black uppercase text-neutral-900 dark:text-neutral-100 mb-2 tracking-wider border-b-2 border-[#141414] dark:border-[#F4F4F3] pb-2 flex items-center justify-between">
-                <span>Diagnostics Cloud Stack</span>
-                <span className="animate-pulse bg-[#141414] dark:bg-[#F4F4F3] text-[#E4E3E0] dark:text-[#141414] px-1 text-[9px]">Active</span>
-              </h4>
-              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mb-4 font-mono">
-                Testez en temps réel vos drivers de stockage, cache Redis, et vos queues distribuées en local ou vers R2.
-              </p>
-
-              <div className="space-y-3 font-mono">
-                <button
-                  onClick={runInfraTests}
-                  disabled={infraLoading}
-                  className="w-full py-2.5 bg-[#141414] hover:bg-neutral-800 text-white font-mono font-bold text-xs uppercase tracking-tight rounded-none transition-all flex items-center justify-center gap-1.5 border-2 border-[#141414] dark:border-white dark:bg-white dark:text-black dark:hover:bg-neutral-200 cursor-pointer"
-                >
-                  {infraLoading ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      Diagnostic en cours...
-                    </>
-                  ) : (
-                    <>
-                      <Cpu className="w-3.5 h-3.5" />
-                      Lancer Smoke Test Stack (Tous)
-                    </>
-                  )}
-                </button>
-
-                <button
-                  onClick={triggerTestStorage}
-                  disabled={testStorageLoading}
-                  className="w-full py-2.5 bg-white hover:bg-neutral-100 border-2 border-[#141414] dark:border-neutral-400 dark:bg-transparent dark:text-white dark:hover:bg-neutral-800 text-neutral-950 font-mono font-bold text-xs uppercase tracking-tight rounded-none transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {testStorageLoading ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      Téléversement en cours...
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="w-3.5 h-3.5" />
-                      Tester R2 Put (/api/test-storage)
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {/* Show test storage response */}
-              {testStorageResult && (
-                <div className="mt-4 p-3 bg-black text-[#E4E3E0] border border-[#141414] font-mono text-[10px] space-y-1">
-                  <div className="text-emerald-400 font-bold uppercase tracking-wider">★ TEST UPLOAD REUSSI ★</div>
-                  <div>Driver: {testStorageResult.driver}</div>
-                  <div className="truncate">Key: {testStorageResult.key}</div>
-                  <div className="text-[#999] text-[9px] truncate">Url: <a href={testStorageResult.presignedUrl} target="_blank" className="underline hover:text-white" rel="noreferrer">{testStorageResult.presignedUrl}</a></div>
-                </div>
-              )}
-
-              {/* Show stack audit results */}
-              {infraTestResult && (
-                <div className="mt-4 p-3 bg-black text-[#E4E3E0] border border-[#141414] font-mono text-[10px]">
-                  <div className="text-neutral-300 font-bold border-b border-neutral-800 pb-1 mb-2 uppercase tracking-wide flex justify-between">
-                    <span>Audit de la Stack</span>
-                    <span className="text-emerald-400">OK</span>
-                  </div>
-                  <div className="space-y-2">
-                    <div>
-                      <span className="text-emerald-400">📁 S3/R2 STORAGE:</span>
-                      <div className="pl-2 text-neutral-400">Status: {infraTestResult.results?.storage?.status}</div>
-                      <div className="pl-4 text-neutral-500 text-[9px]">Url: {infraTestResult.results?.storage?.presignedUrlSample?.substring(0, 30)}...</div>
-                    </div>
-                    <div>
-                      <span className="text-emerald-400">⚡ REDIS CACHE:</span>
-                      <div className="pl-2 text-neutral-400">Status: {infraTestResult.results?.cache?.status}</div>
-                      <div className="pl-2 text-neutral-400">Driver: {infraTestResult.results?.cache?.driver}</div>
-                    </div>
-                    <div>
-                      <span className="text-emerald-400">⏳ QSTASH QUEUE:</span>
-                      <div className="pl-2 text-neutral-400">Status: {infraTestResult.results?.queue?.status}</div>
-                      <div className="pl-2 text-neutral-400">Driver: {infraTestResult.results?.queue?.driver}</div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
           </div>
 
         </div>
@@ -2596,15 +1656,15 @@ export default function App() {
               <div className="max-w-xl space-y-4">
                 <div className="flex items-center gap-2">
                   <Star className="text-amber-500 fill-amber-500 w-5 h-5 animate-pulse" />
-                  <h3 className="font-mono font-black text-xs uppercase text-[#141414] dark:text-white">Notez la Qualité de Reconstitution Spatiale</h3>
+                  <h3 className="font-mono font-black text-xs uppercase text-[#141414] dark:text-white">{t.feedback.title}</h3>
                 </div>
                 <p className="text-xs text-neutral-600 dark:text-neutral-300 font-mono">
-                  Votre téléchargement de document est en cours ! Aidez notre équipe en évaluant la fidélité de l'agencement visuel restitué par le traitement :
+                  {t.feedback.subtitle}
                 </p>
 
                 {feedbackSubmitted ? (
                   <div className="bg-emerald-600 text-white font-mono text-[11px] font-bold p-3 uppercase border-2 border-black animate-bounce">
-                    ✓ Merci pour votre note ! Vos données sont enregistrées de manière persistante.
+                    ✓ {t.feedback.thankYou}
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -2629,7 +1689,10 @@ export default function App() {
                       ))}
                     </div>
                     <div className="text-[10px] font-mono text-neutral-400 uppercase tracking-wider">
-                      Note sélectionnée : {feedbackStars > 0 ? `${feedbackStars} / 5 étoiles` : 'Aucune'}
+                      {language === 'fr' ? 'Note sélectionnée' :
+                       language === 'en' ? 'Selected rating' :
+                       language === 'es' ? 'Calificación seleccionada' :
+                       'Ausgewählte Bewertung'} : {feedbackStars > 0 ? `${feedbackStars} / 5` : (language === 'fr' ? 'Aucune' : language === 'en' ? 'None' : language === 'es' ? 'Ninguna' : 'Keine')}
                     </div>
                   </div>
                 )}
@@ -2643,34 +1706,6 @@ export default function App() {
         </AnimatePresence>
 
       </main>
-
-      {/* Footer */}
-      <footer className="border-t-4 border-[#141414] dark:border-white bg-[#F4F4F3] dark:bg-[#1A1A19] mt-16 py-12 px-6 md:px-12 text-[#141414] dark:text-[#F4F4F3] font-mono text-xs uppercase" id="main_footer">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-8 mb-8 text-left">
-          <div className="space-y-3">
-            <h4 className="font-extrabold text-[13px] tracking-wider uppercase border-b border-[#141414] dark:border-white pb-1.5">PDF SaaS Converter</h4>
-            <p className="text-[11px] text-neutral-600 dark:text-neutral-400 normal-case leading-relaxed">
-              La solution souveraine de conversion de PDF et d'OCR de production dotée du meilleur moteur d'analyse spatiale. Securité de production active.
-            </p>
-          </div>
-          <div className="space-y-3">
-            <h4 className="font-extrabold text-[13px] tracking-wider uppercase border-b border-[#141414] dark:border-white pb-1.5">Sécurité & Conformité</h4>
-            <div className="flex flex-col gap-2 text-[11px]">
-              <button onClick={() => setShowGdprModal(true)} className="hover:underline text-left cursor-pointer uppercase font-bold text-neutral-600 dark:text-neutral-400">✓ Purge RGPD (Droit à l'oubli)</button>
-              <button onClick={() => setShowAbuseModal(true)} className="hover:underline text-left cursor-pointer uppercase font-bold text-neutral-600 dark:text-neutral-400">🚨 Signaler un abus (DMCA)</button>
-              <button onClick={() => setShowPrivacyModal(true)} className="hover:underline text-left cursor-pointer uppercase font-bold text-neutral-600 dark:text-neutral-400">🔒 Confidentialité (Privacy)</button>
-              <button onClick={() => setShowTermsModal(true)} className="hover:underline text-left cursor-pointer uppercase font-bold text-neutral-600 dark:text-neutral-400">⚖ Conditions d'Utilisation</button>
-            </div>
-          </div>
-        </div>
-        <div className="border-t border-neutral-300 dark:border-neutral-700 pt-6 text-center text-[10px] text-neutral-500 tracking-widest flex flex-col md:flex-row items-center justify-between gap-4">
-          <p>© 2026 PDF SaaS Converter. Tous droits réservés.</p>
-          <div className="flex gap-4">
-            <span className="text-neutral-400 dark:text-neutral-600">SOC-2 COMPLIANT</span>
-            <span className="text-neutral-400 dark:text-neutral-600">GDPR PROTECTED</span>
-          </div>
-        </div>
-      </footer>
 
       {/* -------------------- COOKIE CONSENT BANNER -------------------- */}
       {!cookieConsent && (

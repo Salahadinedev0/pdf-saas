@@ -1,20 +1,42 @@
 import { Document, Paragraph, TextRun, Packer, PageBreak, AlignmentType } from "docx";
-import { IntermediateDocument, DocumentElement } from "../parser/structure-analyzer.js";
+import type { IntermediateDocument } from "../parser/structure-analyzer.js";
 import { STYLES, getHeadingLevel } from "./styles.js";
 import { buildDocxTable } from "./table-builder.js";
 import { buildDocxImage } from "./image-inserter.js";
 import { buildMetadataOptions } from "./metadata-writer.js";
+import { sanitizeXmlString } from "../parser/rtl-fixer.js";
 
-export async function compileIntermediateDocToDocx(intDoc: IntermediateDocument): Promise<Buffer> {
-  const children: (Paragraph | any)[] = [];
+export function buildDocxDocument(intDoc: IntermediateDocument): Document {
+  const children: any[] = [];
 
-  // Unify all child elements based on design category
   intDoc.elements.forEach((elem) => {
     switch (elem.type) {
-      case "heading": {
+      case "page-break": {
         children.push(
           new Paragraph({
-            text: elem.text,
+            children: [new PageBreak()],
+          })
+        );
+        break;
+      }
+
+      case "heading": {
+        const textVal = elem.text || "";
+        const isRtl = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(textVal);
+        const sanitized = sanitizeXmlString(textVal);
+
+        children.push(
+          new Paragraph({
+            bidirectional: isRtl,
+            alignment: isRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
+            children: [
+              new TextRun({
+                text: sanitized,
+                bold: true,
+                rightToLeft: isRtl,
+                language: isRtl ? { bidirectional: "ar-SA" } : undefined,
+              }),
+            ],
             heading: getHeadingLevel(elem.level),
             spacing: elem.level === 1 ? STYLES.spacing.heading1 : STYLES.spacing.heading2,
             keepNext: true,
@@ -24,17 +46,27 @@ export async function compileIntermediateDocToDocx(intDoc: IntermediateDocument)
       }
 
       case "list-item": {
+        const textVal = elem.text || "";
+        const isRtl = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(textVal);
+        const sanitized = sanitizeXmlString(textVal);
+
         children.push(
           new Paragraph({
+            bidirectional: isRtl,
+            alignment: isRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
             children: [
               new TextRun({
                 text: elem.bulletType === "bullet" ? "• " : "1. ",
                 bold: true,
                 font: STYLES.fontBody,
+                rightToLeft: isRtl,
+                language: isRtl ? { bidirectional: "ar-SA" } : undefined,
               }),
               new TextRun({
-                text: elem.text,
+                text: sanitized,
                 font: STYLES.fontBody,
+                rightToLeft: isRtl,
+                language: isRtl ? { bidirectional: "ar-SA" } : undefined,
               }),
             ],
             spacing: STYLES.spacing.listItem,
@@ -46,26 +78,35 @@ export async function compileIntermediateDocToDocx(intDoc: IntermediateDocument)
 
       case "table": {
         children.push(buildDocxTable(elem.rows));
-        // Add tiny spacing after table
         children.push(new Paragraph({ spacing: { before: 100, after: 100 } }));
         break;
       }
 
       case "image": {
-        children.push(buildDocxImage(elem.name, elem.width, elem.height));
+        children.push(
+          buildDocxImage(elem.name, elem.width, elem.height, elem.data, elem.mimeType)
+        );
         break;
       }
 
       case "paragraph":
       default: {
+        const textVal = elem.text || "";
+        const isRtl = /[\u0600-\u06FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(textVal);
+        const sanitized = sanitizeXmlString(textVal);
+
         children.push(
           new Paragraph({
+            bidirectional: isRtl,
+            alignment: isRtl ? AlignmentType.RIGHT : AlignmentType.LEFT,
             children: [
               new TextRun({
-                text: elem.text,
+                text: sanitized,
                 font: STYLES.fontBody,
                 size: 22, // 11pt
                 color: STYLES.colors.darkNeutral,
+                rightToLeft: isRtl,
+                language: isRtl ? { bidirectional: "ar-SA" } : undefined,
               }),
             ],
             spacing: STYLES.spacing.paragraph,
@@ -76,8 +117,13 @@ export async function compileIntermediateDocToDocx(intDoc: IntermediateDocument)
     }
   });
 
-  const doc = new Document({
-    ...buildMetadataOptions(intDoc.metadata),
+  const safeMeta = {
+    ...intDoc.metadata,
+    title: sanitizeXmlString(intDoc.metadata?.title || "Converti par SaaS PDF Suite"),
+  };
+
+  return new Document({
+    ...buildMetadataOptions(safeMeta),
     sections: [
       {
         properties: {},
@@ -85,6 +131,9 @@ export async function compileIntermediateDocToDocx(intDoc: IntermediateDocument)
       },
     ],
   });
+}
 
+export async function compileIntermediateDocToDocx(intDoc: IntermediateDocument): Promise<Buffer> {
+  const doc = buildDocxDocument(intDoc);
   return await Packer.toBuffer(doc);
 }

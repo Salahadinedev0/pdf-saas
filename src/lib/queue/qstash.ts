@@ -1,6 +1,6 @@
-import { QueueDriver, QueueJob } from "./adapter.js";
+import { QueueDriver, QueueJob } from "./adapter";
 import { Client } from "@upstash/qstash";
-import { cache } from "../cache/index.js";
+import { cache } from "../cache";
 
 export class QStashQueueDriver implements QueueDriver {
   private client: Client;
